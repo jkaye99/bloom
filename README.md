@@ -1,7 +1,10 @@
 # Bloom
 
-Bloom is an advanced, automated code review system designed to provide context-aware analysis of Git changes. Unlike traditional linters or basic LLM wrappers, Bloom utilizes a multi-stage "Scout-Scholar-Scribe" pipeline to understand the architectural impact of changes. By combining static analysis (dependency graphs and code skeletons) with large language models, Bloom identifies deep logic errors, architectural regressions, and security vulnerabilities that standard tools often miss.
+In coffee brewing, the "bloom" is the initial step that prepares the grounds for extraction ensuring a more balanced, flavorful cup. Similarly, Bloom is an AI-driven code review tool designed to prepare developers and reviewers for more effective, high-quality code reviews.
 
+Bloom is a first-pass, context-driven code review system. It is designed to be used during the active development process to help users make informed decisions about how their changes fit into the project as a whole. By providing an informative look at code changes through structural and semantic analysis, Bloom helps developers identify potential issues and architectural impacts early, leading to more confident and informed decision-making before code is ever merged.
+
+The system leverages Large Language Models (LLMs) to automate and enhance the review process. It integrates directly with Git repositories to detect code changes, performs structural and semantic analysis, and orchestrates multiple LLM-based "reviewers" to generate comprehensive insights and findings. The system is built as a modular pipeline, allowing for flexible integration with various LLM providers and extensible review workflows.
 # Table of Contents
 
 - [Project Overview](#project-overview)
@@ -62,8 +65,11 @@ Bloom is primarily used as a CLI tool. It can analyze staged changes, specific b
 # Review currently staged changes
 python -m bloom.cli /path/to/repo --base main --mode staged
 
-# Review changes in the current branch compared to 'main'
+# Review committed changes in the current branch compared to 'main'
 bloom -m bloom.cli /path/to/repo --mode branch --base main
+
+# Review unstaged changes, rename output
+python -m bloom.cli . --mode unstaged --base main --json-out output.json
 
 ```
 
@@ -76,7 +82,7 @@ from bloom.outputs import print_summary
 run = run_review_job(
     repo=".",
     mode="branch",
-    model="gemini-3.1-pro-preview"
+    model="gemini-3.1-flash-lite-preview"
 )
 
 print_summary(run)
@@ -86,12 +92,12 @@ print_summary(run)
 
 ### CI/CD Integration
 Bloom is designed to run within GitLab CI or GitHub Actions. In a production CI environment:
-1.  The runner must have `git` installed and the `GOOGLE_API_KEY` configured in environment variables.
+1.  The runner must have `git` installed and the `GEMINI_API_KEY` configured in environment variables.
 2.  Bloom is executed during the `test` or `review` stage.
 3.  The resulting `review.md` is posted back to the Merge Request as a comment.
 
 ### Environment Variables
-*   `GOOGLE_API_KEY`: Required for LLM access.
+*   `GEMINI_API_KEY`: Required for LLM access.
 *   `BLOOM_MEM_PATH`: (Optional) Custom path for the architectural memory state.
 
 # Development Workflow
@@ -100,8 +106,11 @@ Bloom is designed to run within GitLab CI or GitHub Actions. In a production CI 
     ```bash
     python -m venv venv
     source venv/bin/activate
-    pip install -r requirements.txt
+    pip install -e .
+    pip install lorekeeper --extra-url-index gitlab
     ```
+    For lorekeeper, build wheel manually or install from gitlab
+
 2.  **Testing**: Run the suite to ensure static analysis and git parsing remain intact.
 3.  **Prompt Engineering**: When modifying prompts in `bloom/prompts/`, use the `debug_llm_out` flag to inspect the raw exchange between Bloom and the LLM.
 
