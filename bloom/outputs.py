@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from .app import ReviewRun
+from .reporter import to_markdown
+
+
+def write_outputs(
+    run: ReviewRun,
+    *,
+    json_out: str | Path = "review.json",
+    md_out: str | Path = "review.md",
+    packet_out: str | Path = "review_packet.json",
+    debug_llm_out: str | Path = "review_llm_debug.json",
+) -> None:
+    Path(packet_out).write_text(
+        json.dumps(run.packet.to_dict(), indent=2),
+        encoding="utf-8",
+    )
+
+    Path(json_out).write_text(
+        json.dumps(run.result.to_dict(), indent=2),
+        encoding="utf-8",
+    )
+
+    Path(md_out).write_text(
+        to_markdown(run.result),
+        encoding="utf-8",
+    )
+
+    Path(debug_llm_out).write_text(
+        json.dumps(
+            {
+                "scout": run.scout_result.to_dict(),
+                "scholar": run.scholar_result.to_dict(),
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+
+def print_summary(
+    run: ReviewRun,
+    *,
+    json_out: str | Path = "review.json",
+    md_out: str | Path = "review.md",
+    packet_out: str | Path = "review_packet.json",
+    debug_llm_out: str | Path = "review_llm_debug.json",
+) -> None:
+    origin_counts: dict[str, int] = {}
+    for cf in run.changed_files:
+        origin_counts[cf.change_origin] = origin_counts.get(cf.change_origin, 0) + 1
+
+    origin_summary = ", ".join(
+        f"{origin}={count}" for origin, count in sorted(origin_counts.items())
+    )
+    unique_paths = len({cf.path for cf in run.changed_files})
+
+    print(f"Repo: {run.repo_root}")
+    print(f"Branch: {run.branch}")
+    print(f"Mode: {run.mode}")
+    print(f"Base: {run.base_ref}")
+    print(f"Merge base: {run.merge_base}")
+    print(f"Origins: {origin_summary}")
+    print(f"Changed file entries: {len(run.changed_files)}")
+    print(f"Unique file paths: {unique_paths}")
+    print(f"Memory runs before this review: {run.memory_runs_before}")
+    print()
+    print(f"Summary: {run.result.summary}")
+    print(f"Overall risk: {run.result.overall_risk}")
+    print(f"Wrote {json_out}, {md_out}, {packet_out}, and {debug_llm_out}")
+    print()
+
+    for finding in run.result.findings:
+        print(f"[{finding.severity.upper()}] {finding.file}: {finding.title}")
+        print(f"  Category: {finding.category}")
+        print(f"  Evidence: {finding.evidence}")
+        print(f"  Why: {finding.explanation}")
+        print(f"  Suggestion: {finding.suggestion}")
+        print(f"  Confidence: {finding.confidence}")
+        print()
