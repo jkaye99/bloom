@@ -5,17 +5,47 @@ In coffee brewing, the "bloom" is the initial step that prepares the grounds for
 Bloom is a first-pass, context-driven code review system. It is designed to be used during the active development process to help users make informed decisions about how their changes fit into the project as a whole. By providing an informative look at code changes through structural and semantic analysis, Bloom helps developers identify potential issues and architectural impacts early, leading to more confident and informed decision-making before code is ever merged.
 
 The system leverages Large Language Models (LLMs) to automate and enhance the review process. It integrates directly with Git repositories to detect code changes, performs structural and semantic analysis, and orchestrates multiple LLM-based "reviewers" to generate comprehensive insights and findings. The system is built as a modular pipeline, allowing for flexible integration with various LLM providers and extensible review workflows.
+
 # Table of Contents
 
-- [Project Overview](#project-overview)
-- [Architecture](#architecture)
-- [Technology Stack](#technology-stack)
-- [Code Structure](#code-structure)
-- [Usage](#usage)
-- [Deployment](#deployment)
-- [Development Workflow](#development-workflow)
-- [Contributing](#contributing)
+*   [Project Overview](#bloom)
+*   [Design Philosophy](#design-philosophy)
+*   [Architecture](#architecture)
+*   [Technology Stack](#technology-stack)
+*   [Code Structure](#code-structure)
+*   [Usage](#usage)
+*   [Deployment](#deployment)
+*   [Development Workflow](#development-workflow)
+*   [Contributing](#contributing)
 
+# Design Philosophy
+
+`bloom` stands apart from conventional automated code review tools by moving beyond superficial checks to offer a deeply contextual and architecturally aware analysis of proposed changes. While many tools focus on linting, static analysis, or applying LLMs directly to raw diffs, `bloom` is engineered to provide the LLM with a comprehensive understanding of the codebase's structure and semantics *before* generating feedback.
+
+At its core, `bloom`'s unique approach is built on two pillars:
+
+### Context-Rich Architectural Understanding
+Unlike tools that treat code changes in isolation, `bloom`'s **Analysis Engine** (`analysis/`) meticulously constructs a robust architectural image of the codebase. This involves:
+*   **Structural and Semantic Analysis**: Deconstructing code into its fundamental components and understanding the meaning behind modifications, not just the lines changed.
+*   **Dependency Graph Construction**: Mapping out file relationships and interdependencies across the entire project, revealing potential ripple effects of a change.
+*   **Risk and Focus Scoring**: Intelligently identifying areas of high impact or complexity, guiding the LLM's attention to critical sections.
+
+This rich context, encapsulated in a `ReviewPacket`, is then presented to the LLMs. This pre-processing is crucial; it transforms the LLM from a mere pattern-matcher on text into a more informed "architect" capable of reasoning about how proposed changes integrate with, or deviate from, the existing system design. The `memory.py` component further enhances this by providing historical context, allowing `bloom` to evolve its understanding of the codebase over time and inform future analyses with past insights.
+
+### Multi-Stage, Intelligent LLM Orchestration
+`bloom` employs a sophisticated, multi-stage LLM pipeline, rather than a single, monolithic LLM call. This pipeline consists of specialized "reviewers"—Scout, Scholar, and Scribe—each with a distinct role:
+1.  **Scout**: Prioritizes and identifies the most critical areas within the `ReviewPacket` that warrant deeper investigation.
+2.  **Scholar**: Dives into these prioritized areas, generating detailed observations, potential issues, and suggestions.
+3.  **Scribe**: Synthesizes all findings into a concise, actionable review summary, providing a holistic perspective.
+
+This orchestrated approach ensures that the LLM's capabilities are leveraged efficiently and effectively, producing focused, detailed, and ultimately more valuable feedback.
+
+### Unique Benefits
+The combination of deep architectural understanding and intelligent LLM orchestration provides several distinct advantages:
+*   **Higher Quality, More Relevant Feedback**: By grounding LLMs in the codebase's actual structure and dependencies, `bloom` generates reviews that are less prone to hallucination and more pertinent to the project's specific context.
+*   **Proactive Architectural Guidance**: It helps developers understand the broader implications of their changes, identifying potential architectural regressions or improvements early in the development cycle.
+*   **Enhanced Developer Productivity**: Developers receive actionable insights that help them self-correct and refine their code before it ever reaches a human reviewer, streamlining the PR process and reducing review cycles.
+*   **Improved Codebase Health**: By consistently providing context-aware feedback, `bloom` encourages adherence to best practices and architectural principles, contributing to a healthier, more maintainable codebase over time.
 # Architecture
 
 Bloom operates as a sophisticated data pipeline that transforms raw Git diffs into high-level architectural insights. The system is divided into four primary phases:
