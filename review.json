@@ -1,0 +1,60 @@
+{
+  "summary": "The codebase is undergoing a significant architectural shift from a hardcoded Gemini provider to a decoupled, factory-based provider pattern. This includes the introduction of structured error handling, new JSON parsing utilities, and updated orchestration signatures.",
+  "overall_risk": "medium",
+  "findings": [
+    {
+      "category": "architecture",
+      "severity": "medium",
+      "file": "bloom/app.py",
+      "title": "API signature change in run_review_job",
+      "evidence": "Signature changed from run_review_job(..., model: str = 'gemini-3.1-pro-preview', ...) to run_review_job(..., provider: str = 'gemini', model: str = 'gemini-3.1-flash-lite-preview', ...).",
+      "explanation": "Changing the function signature risks breaking existing CLI entry points and external callers that rely on the previous argument structure.",
+      "suggestion": "Verify that all callers, specifically in bloom/cli.py, have been updated to support the new provider/model parameter split.",
+      "confidence": "high"
+    },
+    {
+      "category": "correctness",
+      "severity": "medium",
+      "file": "bloom/providers/json_utils.py",
+      "title": "Manual JSON parsing complexity",
+      "evidence": "New module introduces manual extraction logic (extract_balanced_json_object) rather than using a standardized parser.",
+      "explanation": "Manual string/brace scanning is prone to edge-case failures (e.g., nested structures, escaped quotes, malformed fragments) that standard library parsers handle robustly.",
+      "suggestion": "Ensure the implementation includes exhaustive test cases for malformed or nested JSON fragments to prevent runtime crashes during LLM response processing.",
+      "confidence": "medium"
+    },
+    {
+      "category": "maintainability",
+      "severity": "low",
+      "file": "bloom/providers/errors.py",
+      "title": "Incomplete error hierarchy adoption",
+      "evidence": "New exception classes (ProviderError, etc.) have been added but may not yet be integrated into existing provider logic.",
+      "explanation": "Without consistent adoption across all providers, exception handling will remain fragmented, leading to 'leaky' abstractions where raw exceptions propagate through the pipeline.",
+      "suggestion": "Audit existing provider implementations to ensure they catch and translate internal exceptions into the new defined hierarchy.",
+      "confidence": "medium"
+    },
+    {
+      "category": "architecture",
+      "severity": "low",
+      "file": "bloom/review.py",
+      "title": "Dependency inversion risk",
+      "evidence": "Refactored to use the abstract ReviewerProvider instead of the concrete GeminiReviewer.",
+      "explanation": "If the ReviewerProvider interface is not strictly adhered to by all future providers, it will cause runtime AttributeErrors in the review pipeline.",
+      "suggestion": "Verify that all future implementations of ReviewerProvider are validated against the pipeline's expected interface (e.g., generate_json).",
+      "confidence": "medium"
+    }
+  ],
+  "missing_tests": [
+    {
+      "file": "bloom/providers/json_utils.py",
+      "reason": "Missing tests for edge cases in balanced JSON extraction, specifically nested braces and escaped characters."
+    },
+    {
+      "file": "bloom/app.py",
+      "reason": "End-to-end integration tests are needed to ensure the new factory pattern correctly initializes providers based on user-provided CLI arguments."
+    }
+  ],
+  "architectural_notes": [
+    "The system is moving to a provider-agnostic factory pattern. Ensure that the factory enforces a strict contract for all providers to avoid regression in downstream processing.",
+    "The transition from specific model strings to a provider-model split requires a coordinated update across both the app orchestration layer and the CLI entry points."
+  ]
+}

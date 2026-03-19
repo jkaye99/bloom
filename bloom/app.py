@@ -12,9 +12,9 @@ from .git_tools import (
     discover_repo_root,
     get_merge_base,
 )
-from .llm import GeminiReviewer
 from .memory import load_memory, summarize_memory, update_memory
 from .models import ChangedFile, ReviewPacket, ReviewResult, ScholarResult, ScoutResult
+from .providers import create_provider
 from .review import run_review_pipeline
 
 
@@ -38,7 +38,8 @@ def run_review_job(
     repo: str | Path = ".",
     base: str | None = None,
     mode: str = "all",
-    model: str = "gemini-3.1-pro-preview",
+    provider: str = "gemini",
+    model: str = "gemini-3.1-flash-lite-preview",
     include_lockfiles: bool = False,
 ) -> ReviewRun:
     repo_root = discover_repo_root(Path(repo))
@@ -86,7 +87,7 @@ def run_review_job(
         architectural_memory=memory_summary,
     )
 
-    reviewer = GeminiReviewer(model=model)
+    reviewer = create_provider(provider=provider, model=model)
     result, scout_result, scholar_result = run_review_pipeline(reviewer, packet)
 
     update_memory(repo_root, memory_state, packet, result)
