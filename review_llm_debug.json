@@ -1,0 +1,97 @@
+{
+  "scout": {
+    "priority_files": [
+      {
+        "path": "bloom/providers/errors.py",
+        "change_origin": "staged",
+        "reason": "Highest focus score; defines the core exception hierarchy for all providers, which is critical for system reliability."
+      },
+      {
+        "path": "bloom/providers/json_utils.py",
+        "change_origin": "staged",
+        "reason": "High focus score; introduces new parsing logic that is a fundamental dependency for the Gemini provider integration."
+      },
+      {
+        "path": "bloom/app.py",
+        "change_origin": "staged",
+        "reason": "Core entry point with modified function signatures; risks breaking downstream consumers in cli.py and outputs.py."
+      },
+      {
+        "path": "bloom/review.py",
+        "change_origin": "staged",
+        "reason": "Contains an architectural shift in the pipeline signature by introducing the generic ReviewerProvider abstraction."
+      }
+    ],
+    "summary": "Triage focused on the new provider abstraction layer and associated error handling. The most significant changes are the introduction of provider-specific infrastructure and the refactoring of app/pipeline signatures to support the new factory pattern."
+  },
+  "scholar": {
+    "notes": [
+      {
+        "file": "bloom/providers/errors.py",
+        "change_origin": "staged",
+        "observations": [
+          "New module defining a hierarchical error structure for LLM provider abstractions.",
+          "Introduces base ProviderError and specialized subclasses (Config, Request, Response, RateLimit)."
+        ],
+        "potential_risks": [
+          "Silent failures in provider-specific code if existing error catching logic is not updated to handle these specific types.",
+          "Inconsistent error wrapping across different provider implementations if not enforced via abstract interface."
+        ],
+        "suggested_followups": [
+          "Audit existing provider implementations (e.g., gemini.py) to migrate generic RuntimeError/Exception blocks to these specific error types.",
+          "Verify that the factory pattern correctly maps provider-side exceptions into this hierarchy."
+        ]
+      },
+      {
+        "file": "bloom/providers/json_utils.py",
+        "change_origin": "staged",
+        "observations": [
+          "Introduces utilities for parsing JSON from LLM responses, including support for fenced code blocks and balanced brace extraction.",
+          "Implements a recursive/iterative parsing strategy for JSON extraction."
+        ],
+        "potential_risks": [
+          "Performance regression or stack depth issues on large LLM responses due to manual string scanning in extract_balanced_json_object.",
+          "Potential infinite loop or edge-case failures if nested structures are malformed.",
+          "Security: Regex in extract_fenced_json is relatively safe, but manual parser in extract_balanced_json_object requires strict validation."
+        ],
+        "suggested_followups": [
+          "Add unit tests for edge cases: nested braces, escaped quotes within strings, and incomplete JSON fragments.",
+          "Evaluate the use of a more robust parsing library or a standard state machine if the current manual implementation proves fragile."
+        ]
+      },
+      {
+        "file": "bloom/app.py",
+        "change_origin": "staged",
+        "observations": [
+          "Refactors instantiation of the LLM provider to a factory pattern (create_provider).",
+          "Signature change in run_review_job: replaces specific Gemini model string with abstract provider + model parameters."
+        ],
+        "potential_risks": [
+          "Broken compatibility with downstream CLI tools that rely on the previous argument signature.",
+          "Risk of runtime failure if the factory configuration does not align with the provided model argument."
+        ],
+        "suggested_followups": [
+          "Check all CLI entry points (bloom/cli.py) to ensure they pass the new provider/model arguments correctly.",
+          "Ensure type hinting of create_provider matches the expected return type (ReviewerProvider interface)."
+        ]
+      },
+      {
+        "file": "bloom/review.py",
+        "change_origin": "staged",
+        "observations": [
+          "Updates function signatures to rely on abstract ReviewerProvider instead of concrete GeminiReviewer.",
+          "Refactors calls to LLM methods (e.g., generate_json) to use keyword arguments for system/user prompts."
+        ],
+        "potential_risks": [
+          "Dependency inversion implementation may be incomplete if ReviewerProvider does not fully implement the required interface used by the pipeline.",
+          "Logic drift during the transition from Gemini-specific calls to generic calls."
+        ],
+        "suggested_followups": [
+          "Verify all ReviewerProvider implementations support the generate_json keyword arguments provided in the pipeline.",
+          "Regression test the full review pipeline end-to-end to ensure prompt injection remains correctly formatted for the new provider structure."
+        ]
+      }
+    ],
+    "summary": "System-wide architectural transition from a hardcoded Gemini-specific implementation to a decoupled Provider-based factory pattern. The changes introduce robust error handling (errors.py), advanced JSON extraction logic (json_utils.py), and updated orchestration interfaces (app.py, review.py). Primary risks involve CLI compatibility and the correctness of the new manual JSON extraction state machine."
+  }
+}
