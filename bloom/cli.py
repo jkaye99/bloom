@@ -4,9 +4,10 @@ import argparse
 
 from .app import run_review_job
 from .outputs import print_summary, write_outputs
+from .providers import ProviderError
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="First-pass PR reviewer")
     parser.add_argument(
         "--repo",
@@ -25,9 +26,14 @@ def main() -> None:
         help="Which change set to review",
     )
     parser.add_argument(
+        "--provider",
+        default="gemini",
+        help="LLM provider name (gemini, ollama)",
+    )
+    parser.add_argument(
         "--model",
         default="gemini-3.1-flash-lite-preview",
-        help="Gemini model name",
+        help="Model name",
     )
     parser.add_argument(
         "--json-out",
@@ -55,15 +61,19 @@ def main() -> None:
         help="Path to write scout/scholar intermediate outputs",
     )
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    run = run_review_job(
-        repo=args.repo,
-        base=args.base,
-        mode=args.mode,
-        model=args.model,
-        include_lockfiles=args.include_lockfiles,
-    )
+    try:
+        run = run_review_job(
+            repo=args.repo,
+            base=args.base,
+            mode=args.mode,
+            provider=args.provider,
+            model=args.model,
+            include_lockfiles=args.include_lockfiles,
+        )
+    except ProviderError as exc:
+        raise SystemExit(f"Provider error: {exc}") from exc
 
     write_outputs(
         run,

@@ -5,6 +5,11 @@ from typing import Any
 
 
 @dataclass(slots=True)
+class LlmTarget:
+    provider: str
+    model: str
+
+@dataclass(slots=True)
 class ChangedFile:
     path: str
     status: str
