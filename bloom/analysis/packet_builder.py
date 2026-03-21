@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from bloom.models import ChangedFile, FileImpact, NeighborContext, ReviewPacket
+from bloom.models import ChangedFile, FileImpact, NeighborContext, ReviewPacket, SemanticChange
 
 from .graph_context import (
     MAX_NEIGHBORS,
@@ -17,6 +17,37 @@ from .semantic_diff import semantic_changes
 from .skeletons import safe_skeleton
 
 
+def _is_annotation_only(change: SemanticChange) -> bool:
+    """Return True if a signature_changed entry appears to be a return-annotation
+    addition only.
+
+    This is intentionally conservative. It only catches cases where the old and
+    new signatures become identical after stripping everything from '->' onward.
+    Parameter annotation additions are not detected here.
+    """
+    if change.kind != "signature_changed":
+        return False
+
+    old = change.old_value
+    new = change.new_value
+    if not isinstance(old, str) or not isinstance(new, str):
+        return False
+
+    return old.split("->")[0].rstrip() == new.split("->")[0].rstrip()
+
+
+def _all_changes_annotation_only(changes: list[SemanticChange]) -> bool:
+    """Return True if every semantic change for a file is an annotation-only
+    signature change.
+
+    This is meant to suppress false-positive "breaking signature change" style
+    reasoning when the file has no apparent behavioral change.
+    """
+    if not changes:
+        return False
+    return all(_is_annotation_only(change) for change in changes)
+
+
 def build_review_packet(
     repo_root: Path,
     base_ref: str,
@@ -28,8 +59,9 @@ def build_review_packet(
 ) -> ReviewPacket:
     files = list_project_files(repo_root)
     graph = build_dependency_graph(repo_root, files)
-    comps = {m: c for c in graph.ranked_components(200) for m in c.members}
+    comps = {member: component for component in graph.ranked_components(200) for member in component.members}
 
+    changed_paths_set = {cf.path for cf in changed_files}
     impacts: list[FileImpact] = []
 
     for cf in changed_files:
@@ -76,8 +108,28 @@ def build_review_packet(
                 f"Change origin is {cf.change_origin}; this may represent local work in progress."
             )
 
-        if cf.old_path and cf.old_path != cf.path:
-            notes.append(f"Path changed from {cf.old_path} to {cf.path}.")
+        updated_dependents = sorted(dependent for dependent in dependents if dependent in changed_paths_set)
+        if updated_dependents:
+            notes.append(
+                f"{len(updated_dependents)} dependent(s) also updated in this change set: "
+                + ", ".join(updated_dependents)
+                + "."
+            )
+
+        updated_dependencies = sorted(dependency for dependency in deps if dependency in changed_paths_set)
+        if updated_dependencies:
+            notes.append(
+                f"{len(updated_dependencies)} dependenc"
+                + ("y" if len(updated_dependencies) == 1 else "ies")
+                + " also updated in this change set: "
+                + ", ".join(updated_dependencies)
+                + "."
+            )
+
+        if _all_changes_annotation_only(changes):
+            notes.append(
+                "All structural changes are type annotation additions only — no behavioral change."
+            )
 
         impacts.append(
             FileImpact(
@@ -170,7 +222,7 @@ def build_review_packet(
 
     impacts_sorted = sorted(
         impacts,
-        key=lambda x: (-x.review_focus_score, -x.risk_score, x.path, x.change_origin),
+        key=lambda impact: (-impact.review_focus_score, -impact.risk_score, impact.path, impact.change_origin),
     )
 
     top_focus = ", ".join(
@@ -178,9 +230,23 @@ def build_review_packet(
         for impact in impacts_sorted[:3]
     ) or "none"
 
+    files_with_semantic_changes = sum(1 for impact in impacts if impact.semantic_changes)
+    files_with_decorator_changes = sum(
+        1
+        for impact in impacts
+        if any(
+            change.kind in {"decorator_added", "decorator_removed", "decorator_changed"}
+            for change in impact.semantic_changes
+        )
+    )
+    files_with_notes = sum(1 for impact in impacts if impact.notes)
+
     summary = (
         f"{len(impacts)} changed file entries analyzed in mode '{review_mode}'. "
         f"Origins: {origin_summary}. "
+        f"{files_with_semantic_changes} files with semantic changes, "
+        f"{files_with_decorator_changes} with decorator changes, "
+        f"{files_with_notes} with analysis notes. "
         f"{len(neighbors)} neighboring files included as compact context. "
         f"Highest-focus entries: {top_focus}."
     )

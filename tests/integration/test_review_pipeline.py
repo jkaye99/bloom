@@ -32,7 +32,7 @@ class FakeProvider(ReviewerProvider):
                         "observations": [
                             "Factory selection adds a configuration boundary."
                         ],
-                        "potential_risks": [
+                        "observed_risks": [
                             "Bad provider keys now fail at runtime."
                         ],
                         "suggested_followups": [

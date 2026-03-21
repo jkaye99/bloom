@@ -1,2 +1,2 @@
 test:
-	pytest --cov=bloom --cov-report=term-missing
+	pytest -vv --cov=bloom --cov-report=term-missing

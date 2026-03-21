@@ -27,6 +27,20 @@ Strict requirements:
   - committed: strongest confidence
   - staged: medium confidence
   - unstaged: treat as likely work in progress and use a softer tone when appropriate
+
+Finding threshold:
+- Raise findings only for concrete, evidence-backed problems.
+- Do not raise findings based only on hypothetical downstream callers, unknown integrations, future extensibility, or generic maintainability preferences.
+- Do not describe something as a breaking change unless the packet shows a specific mismatch, affected caller, or concrete inconsistency.
+- Architectural importance, dependency centrality, and historical risk are prioritization signals, not proof of a defect.
+- If evidence is incomplete, prefer a missing_tests entry, an architectural_note, or no finding at all.
+- Prefer "no strong issue found" over speculative findings.
+
+Severity guidance:
+- high: likely real defect or serious inconsistency with strong evidence
+- medium: concrete risk or mismatch with meaningful evidence
+- low: minor but grounded issue
+- speculative or weakly supported concerns should not become findings
 """
 
 SCRIBE_OUTPUT_SCHEMA = {
@@ -95,8 +109,11 @@ def build_scribe_prompt(
             "semantic_changes": [
                 {
                     "kind": c.kind,
+                    "item_kind": c.item_kind,
                     "item_name": c.item_name,
                     "detail": c.detail,
+                    "old_value": c.old_value,
+                    "new_value": c.new_value,
                 }
                 for c in impact.semantic_changes
             ],
@@ -132,8 +149,14 @@ def build_scribe_prompt(
             "Limit findings to the most important non-redundant issues.",
             "If two observations describe the same risk, combine them.",
             "Prefer evidence from selected changed file entries; use historical memory only when it materially helps.",
-            "Pay the most attention to entries with the highest risk_score and review_focus_score.",
-            "Treat signature changes, removed items, added items, renames/path changes, and change-origin context as high-value review signals.",
+            "Pay the most attention to entries with the highest risk_score and review_focus_score, but do not treat those scores as proof of a defect.",
+            "Treat signature changes, removed items, file deletion, decorator changes, renames/path changes, parse/analysis notes, and change-origin context as high-value review signals.",
+            "Do not invent downstream callers, unknown integrations, or unsupported failure paths.",
+            "Do not call something a breaking change without a specific mismatch or affected caller shown in the packet or scholar notes.",
+            "Do not emit findings for generic future maintainability or extensibility concerns unless they are directly tied to changed behavior.",
+            "When evidence is weak, prefer missing_tests or architectural_notes over a finding.",
+            "Every finding must cite concrete packet evidence, not only broad architectural importance.",
+            "Treat impact notes stating annotation-only changes or co-updated dependents/dependencies as counter-evidence that should suppress api_contract findings.",
         ],
     )
 
