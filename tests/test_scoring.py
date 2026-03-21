@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from bloom.analysis.scoring import (
+    _decorator_focus_weight,
+    _is_annotation_only_change,
     base_structural_facts,
     review_focus_score,
     risk_flags,
     risk_score_and_reasoning,
 )
 from bloom.models import SemanticChange
-
 
 def test_base_structural_facts_computes_counts_and_role_flags() -> None:
     facts = base_structural_facts(
@@ -129,10 +130,10 @@ def test_risk_score_and_reasoning_for_simple_file_is_zero() -> None:
 
 def test_review_focus_score_accumulates_semantic_and_architectural_signals() -> None:
     semantic_changes = [
-        SemanticChange(kind="signature_changed", item_name="run", detail="signature changed"),
-        SemanticChange(kind="item_removed", item_name="old_fn", detail="removed"),
-        SemanticChange(kind="item_added", item_name="new_fn", detail="added"),
-        SemanticChange(kind="file_deleted", item_name="", detail="deleted"),
+        SemanticChange(kind="signature_changed", item_kind="Function", item_name="run", detail="signature changed"),
+        SemanticChange(kind="item_removed", item_kind="Function", item_name="old_fn", detail="removed"),
+        SemanticChange(kind="item_added", item_kind="Function", item_name="new_fn", detail="added"),
+        SemanticChange(kind="file_deleted", item_kind="file", item_name="", detail="deleted"),
     ]
 
     patch = "\n".join(["line"] * 82)
@@ -194,7 +195,7 @@ def test_review_focus_score_large_patch_threshold_is_strictly_greater_than_80_ne
 
 def test_review_focus_score_ignores_unknown_semantic_change_kinds() -> None:
     semantic_changes = [
-        SemanticChange(kind="something_else", item_name="x", detail="unknown"),
+        SemanticChange(kind="something_else", item_kind="Function", item_name="x", detail="unknown"),
     ]
 
     score, reasons = review_focus_score(
@@ -224,3 +225,281 @@ def test_review_focus_score_for_simple_file_with_no_signals_is_zero() -> None:
 
     assert score == 0
     assert reasons == []
+
+
+# ── _decorator_focus_weight ───────────────────────────────────────────────────
+
+def test_decorator_focus_weight_returns_high_for_auth_decorator() -> None:
+    weight, reason = _decorator_focus_weight(None, ("@login_required",))
+
+    assert weight == 4
+    assert reason == "Sensitive decorator semantics changed."
+
+
+def test_decorator_focus_weight_returns_high_for_permission_decorator() -> None:
+    weight, reason = _decorator_focus_weight(("@permission_required('admin')",), ())
+
+    assert weight == 4
+    assert reason == "Sensitive decorator semantics changed."
+
+
+def test_decorator_focus_weight_returns_high_for_route_decorator() -> None:
+    weight, reason = _decorator_focus_weight(None, ("@app.route('/api/v1')",))
+
+    assert weight == 4
+    assert reason == "Sensitive decorator semantics changed."
+
+
+def test_decorator_focus_weight_returns_high_for_transaction_decorator() -> None:
+    weight, reason = _decorator_focus_weight(("@transaction.atomic",), ("@transaction.atomic",))
+
+    assert weight == 4
+    assert reason == "Sensitive decorator semantics changed."
+
+
+def test_decorator_focus_weight_returns_medium_for_cache_decorator() -> None:
+    weight, reason = _decorator_focus_weight(("@cached(ttl=30)",), ("@cached(ttl=60)",))
+
+    assert weight == 3
+    assert reason == "Behavioral decorator semantics changed."
+
+
+def test_decorator_focus_weight_returns_medium_for_retry_decorator() -> None:
+    weight, reason = _decorator_focus_weight(None, ("@retry(max_attempts=3)",))
+
+    assert weight == 3
+    assert reason == "Behavioral decorator semantics changed."
+
+
+def test_decorator_focus_weight_returns_medium_for_trace_decorator() -> None:
+    weight, reason = _decorator_focus_weight(("@trace",), ())
+
+    assert weight == 3
+    assert reason == "Behavioral decorator semantics changed."
+
+
+def test_decorator_focus_weight_returns_default_for_unknown_decorator() -> None:
+    weight, reason = _decorator_focus_weight(("@my_custom_decorator",), ())
+
+    assert weight == 2
+    assert reason == "Decorator semantics changed."
+
+
+def test_decorator_focus_weight_returns_default_for_empty_values() -> None:
+    weight, reason = _decorator_focus_weight((), ())
+
+    assert weight == 2
+    assert reason == "Decorator semantics changed."
+
+
+def test_decorator_focus_weight_uses_highest_tier_across_combined_decorators() -> None:
+    # old has a behavioral decorator, new has a sensitive one — should hit high tier
+    weight, reason = _decorator_focus_weight(("@cached(ttl=30)",), ("@login_required",))
+
+    assert weight == 4
+    assert reason == "Sensitive decorator semantics changed."
+
+
+# ── review_focus_score decorator integration ──────────────────────────────────
+
+def test_review_focus_score_sensitive_decorator_added_scores_four() -> None:
+    changes = [
+        SemanticChange(
+            kind="decorator_added",
+            item_kind="Function",
+            item_name="endpoint",
+            detail="Decorators added: `@login_required`.",
+            new_value=("@login_required",),
+        )
+    ]
+
+    score, reasons = review_focus_score(
+        path="src/api.py",
+        semantic_changes=changes,
+        dependencies=[],
+        dependents=[],
+        component_score=1,
+        component_size=1,
+        patch=None,
+    )
+
+    assert score == 4
+    assert "Sensitive decorator semantics changed." in reasons
+
+
+def test_review_focus_score_behavioral_decorator_removed_scores_three() -> None:
+    changes = [
+        SemanticChange(
+            kind="decorator_removed",
+            item_kind="Function",
+            item_name="fetch",
+            detail="Decorators removed: `@cached(ttl=60)`.",
+            old_value=("@cached(ttl=60)",),
+        )
+    ]
+
+    score, reasons = review_focus_score(
+        path="src/service.py",
+        semantic_changes=changes,
+        dependencies=[],
+        dependents=[],
+        component_score=1,
+        component_size=1,
+        patch=None,
+    )
+
+    assert score == 3
+    assert "Behavioral decorator semantics changed." in reasons
+
+
+def test_review_focus_score_unknown_decorator_changed_scores_two() -> None:
+    changes = [
+        SemanticChange(
+            kind="decorator_changed",
+            item_kind="Function",
+            item_name="process",
+            detail="Decorators changed from `@my_decorator` to `@other_decorator`.",
+            old_value=("@my_decorator",),
+            new_value=("@other_decorator",),
+        )
+    ]
+
+    score, reasons = review_focus_score(
+        path="src/worker.py",
+        semantic_changes=changes,
+        dependencies=[],
+        dependents=[],
+        component_score=1,
+        component_size=1,
+        patch=None,
+    )
+
+    assert score == 2
+    assert "Decorator semantics changed." in reasons
+
+
+def test_review_focus_score_path_changed_scores_one() -> None:
+    changes = [
+        SemanticChange(
+            kind="path_changed",
+            item_kind="file",
+            item_name="new/path.py",
+            detail="Path changed from `old/path.py` to `new/path.py`.",
+        )
+    ]
+
+    score, reasons = review_focus_score(
+        path="new/path.py",
+        semantic_changes=changes,
+        dependencies=[],
+        dependents=[],
+        component_score=1,
+        component_size=1,
+        patch=None,
+    )
+
+    assert score == 1
+    assert "File path changed." in reasons
+
+
+# ── _is_annotation_only_change ────────────────────────────────────────────────
+
+def test_is_annotation_only_change_detects_return_annotation_addition() -> None:
+    change = SemanticChange(
+        kind="signature_changed",
+        item_kind="Function",
+        item_name="safe_skeleton",
+        detail="Signature changed.",
+        old_value="def safe_skeleton(repo_root: Path, rel: str)",
+        new_value="def safe_skeleton(repo_root: Path, rel: str) -> tuple[str | None, str | None, list[str]]",
+    )
+    assert _is_annotation_only_change(change) is True
+
+
+def test_is_annotation_only_change_returns_false_for_parameter_change() -> None:
+    change = SemanticChange(
+        kind="signature_changed",
+        item_kind="Function",
+        item_name="run",
+        detail="Signature changed.",
+        old_value="def run(self)",
+        new_value="def run(self, config: Config)",
+    )
+    assert _is_annotation_only_change(change) is False
+
+
+def test_is_annotation_only_change_returns_false_for_non_signature_kind() -> None:
+    change = SemanticChange(
+        kind="item_added",
+        item_kind="Function",
+        item_name="new_fn",
+        detail="New Function added.",
+        new_value="def new_fn(): ...",
+    )
+    assert _is_annotation_only_change(change) is False
+
+
+def test_is_annotation_only_change_returns_false_when_values_are_none() -> None:
+    change = SemanticChange(
+        kind="signature_changed",
+        item_kind="Function",
+        item_name="fn",
+        detail="Signature changed.",
+    )
+    assert _is_annotation_only_change(change) is False
+
+
+# ── annotation-only scoring integration ───────────────────────────────────────
+
+def test_review_focus_score_annotation_only_signature_change_scores_one() -> None:
+    changes = [
+        SemanticChange(
+            kind="signature_changed",
+            item_kind="Function",
+            item_name="safe_skeleton",
+            detail="Signature changed.",
+            old_value="def safe_skeleton(repo_root: Path, rel: str)",
+            new_value="def safe_skeleton(repo_root: Path, rel: str) -> tuple[str | None, str | None, list[str]]",
+        ),
+    ]
+
+    score, reasons = review_focus_score(
+        path="bloom/skeletons.py",
+        semantic_changes=changes,
+        dependencies=[],
+        dependents=[],
+        component_score=1,
+        component_size=1,
+        patch=None,
+    )
+
+    assert score == 1
+    assert "Return annotation added (type hint only, no behavioral change)." in reasons
+    assert "Signature changed." not in reasons
+
+
+def test_review_focus_score_real_signature_change_still_scores_four() -> None:
+    changes = [
+        SemanticChange(
+            kind="signature_changed",
+            item_kind="Function",
+            item_name="run",
+            detail="Signature changed.",
+            old_value="def run(self)",
+            new_value="def run(self, config: Config)",
+        ),
+    ]
+
+    score, reasons = review_focus_score(
+        path="bloom/app.py",
+        semantic_changes=changes,
+        dependencies=[],
+        dependents=[],
+        component_score=1,
+        component_size=1,
+        patch=None,
+    )
+
+    assert score == 4
+    assert "Signature changed." in reasons
+    assert "Return annotation added" not in reasons

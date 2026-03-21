@@ -9,6 +9,7 @@ class LlmTarget:
     provider: str
     model: str
 
+
 @dataclass(slots=True)
 class ChangedFile:
     path: str
@@ -21,8 +22,11 @@ class ChangedFile:
 @dataclass(slots=True)
 class SemanticChange:
     kind: str
+    item_kind: str
     item_name: str
     detail: str
+    old_value: str | tuple[str, ...] | None = None
+    new_value: str | tuple[str, ...] | None = None
 
 
 @dataclass(slots=True)
@@ -157,7 +161,7 @@ class ScholarNote:
     file: str
     change_origin: str
     observations: list[str] = field(default_factory=list)
-    potential_risks: list[str] = field(default_factory=list)
+    observed_risks: list[str] = field(default_factory=list)
     suggested_followups: list[str] = field(default_factory=list)
 
     @classmethod
@@ -166,7 +170,7 @@ class ScholarNote:
             file=str(data.get("file", "")),
             change_origin=str(data.get("change_origin", "")),
             observations=[str(x) for x in data.get("observations", [])],
-            potential_risks=[str(x) for x in data.get("potential_risks", [])],
+            observed_risks=[str(x) for x in data.get("observed_risks", [])],
             suggested_followups=[str(x) for x in data.get("suggested_followups", [])],
         )
 

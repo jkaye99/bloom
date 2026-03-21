@@ -1,11 +1,25 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from bloom.models import ChangedFile, SemanticChange
 
-from .skeletons import item_map, read_file, safe_skeleton_from_content
+from .skeletons import item_decorator_map, item_map, read_file, safe_skeleton_from_content
+
+if TYPE_CHECKING:
+    from lorekeeper import PySkeleton
+
+
+@dataclass(frozen=True)
+class _StructuredChange:
+    kind: str
+    item_kind: str
+    name: str
+    old: str | tuple[str, ...] | None = None
+    new: str | tuple[str, ...] | None = None
 
 
 def git_show(repo_root: Path, spec: str) -> str | None:
@@ -33,18 +47,12 @@ def content_before_after(
 
     if origin == "committed":
         before = git_show(repo_root, f"{merge_base}:{old_path}")
-        if status.startswith("D"):
-            after = None
-        else:
-            after = git_show(repo_root, f"HEAD:{path}")
+        after = None if status.startswith("D") else git_show(repo_root, f"HEAD:{path}")
         return before, after
 
     if origin == "staged":
         before = git_show(repo_root, f"HEAD:{old_path}")
-        if status.startswith("D"):
-            after = None
-        else:
-            after = git_show(repo_root, f":{path}")
+        after = None if status.startswith("D") else git_show(repo_root, f":{path}")
         return before, after
 
     if origin == "unstaged":
@@ -59,6 +67,139 @@ def content_before_after(
     return None, None
 
 
+def _sorted_keys(
+    left: dict[tuple[str, str], object],
+    right: dict[tuple[str, str], object],
+) -> list[tuple[str, str]]:
+    return sorted(set(left) | set(right))
+
+
+def _diff_skeletons(
+    before_skel: PySkeleton | None,
+    after_skel: PySkeleton | None,
+) -> list[_StructuredChange]:
+    """Diff two skeletons, returning a list of structured changes.
+
+    Operates in two sequential passes. Pass 1 — Signature pass: detects
+    items added, removed, or with changed signatures, and records all
+    added/removed keys. Pass 2 — Decorator pass: detects decorator changes,
+    skipping any keys already captured in pass 1.
+
+    Ordering is a correctness requirement: the decorator pass depends on
+    added_or_removed_keys being fully populated by the signature pass.
+    The two passes must not be reordered or interleaved.
+    """
+    changes: list[_StructuredChange] = []
+
+    before_items = item_map(before_skel)
+    after_items = item_map(after_skel)
+
+    # Signature pass — must run first so added_or_removed_keys is fully
+    # populated before the decorator pass uses it to skip those items.
+    added_or_removed_keys: set[tuple[str, str]] = set()
+
+    for item_kind, name in _sorted_keys(before_items, after_items):
+        key = (item_kind, name)
+        old_sig = before_items.get(key)
+        new_sig = after_items.get(key)
+
+        if old_sig is None and new_sig is not None:
+            added_or_removed_keys.add(key)
+            changes.append(_StructuredChange(
+                kind="item_added",
+                item_kind=item_kind,
+                name=name,
+                new=new_sig,
+            ))
+        elif old_sig is not None and new_sig is None:
+            added_or_removed_keys.add(key)
+            changes.append(_StructuredChange(
+                kind="item_removed",
+                item_kind=item_kind,
+                name=name,
+                old=old_sig,
+            ))
+        elif old_sig != new_sig:
+            changes.append(_StructuredChange(
+                kind="signature_changed",
+                item_kind=item_kind,
+                name=name,
+                old=old_sig,
+                new=new_sig,
+            ))
+
+    # Decorator pass — skips items that were added or removed entirely,
+    # since those are already captured above.
+    before_decorators = item_decorator_map(before_skel)
+    after_decorators = item_decorator_map(after_skel)
+
+    for item_kind, name in _sorted_keys(before_decorators, after_decorators):
+        key = (item_kind, name)
+
+        if key in added_or_removed_keys:
+            continue
+
+        old_dec = before_decorators.get(key) or ()
+        new_dec = after_decorators.get(key) or ()
+
+        if old_dec == new_dec:
+            continue
+
+        if not old_dec:
+            kind = "decorator_added"
+        elif not new_dec:
+            kind = "decorator_removed"
+        else:
+            kind = "decorator_changed"
+
+        changes.append(_StructuredChange(
+            kind=kind,
+            item_kind=item_kind,
+            name=name,
+            old=old_dec,
+            new=new_dec,
+        ))
+
+    return changes
+
+
+def _decorator_text(value: str | tuple[str, ...] | None) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, tuple):
+        return ", ".join(value)
+    return value
+
+
+def _to_model_change(change: _StructuredChange) -> SemanticChange:
+    if change.kind == "item_added":
+        detail = f"New {change.item_kind} added."
+    elif change.kind == "item_removed":
+        detail = f"Existing {change.item_kind} removed."
+    elif change.kind == "signature_changed":
+        detail = f"Signature changed from `{change.old}` to `{change.new}`."
+    elif change.kind == "decorator_added":
+        detail = f"Decorators added: `{_decorator_text(change.new)}`."
+    elif change.kind == "decorator_removed":
+        detail = f"Decorators removed: `{_decorator_text(change.old)}`."
+    elif change.kind == "decorator_changed":
+        detail = (
+            f"Decorators changed from `{_decorator_text(change.old)}` "
+            f"to `{_decorator_text(change.new)}`."
+        )
+    else:
+        detail = "Semantic change detected."
+
+    return SemanticChange(
+        kind=change.kind,
+        item_kind=change.item_kind,
+        item_name=change.name,
+        detail=detail,
+        old_value=change.old,
+        new_value=change.new,
+    )
+
+
 def semantic_changes(
     repo_root: Path,
     merge_base: str,
@@ -68,6 +209,7 @@ def semantic_changes(
         return [
             SemanticChange(
                 kind="file_deleted",
+                item_kind="file",
                 item_name=changed.path,
                 detail=f"File deleted from {changed.change_origin} change set.",
             )
@@ -77,51 +219,17 @@ def semantic_changes(
     before_skel = safe_skeleton_from_content(changed.old_path or changed.path, before_content)
     after_skel = safe_skeleton_from_content(changed.path, after_content)
 
-    before_items = item_map(before_skel)
-    after_items = item_map(after_skel)
-
     changes: list[SemanticChange] = []
 
     if changed.old_path and changed.old_path != changed.path:
-        changes.append(
-            SemanticChange(
-                kind="path_changed",
-                item_name=changed.path,
-                detail=f"Path changed from `{changed.old_path}` to `{changed.path}`.",
-            )
-        )
+        changes.append(SemanticChange(
+            kind="path_changed",
+            item_kind="file",
+            item_name=changed.path,
+            detail=f"Path changed from `{changed.old_path}` to `{changed.path}`.",
+            old_value=changed.old_path,
+            new_value=changed.path,
+        ))
 
-    for key in sorted(after_items.keys() - before_items.keys()):
-        kind, name = key
-        changes.append(
-            SemanticChange(
-                kind="item_added",
-                item_name=name,
-                detail=f"New {kind} added.",
-            )
-        )
-
-    for key in sorted(before_items.keys() - after_items.keys()):
-        kind, name = key
-        changes.append(
-            SemanticChange(
-                kind="item_removed",
-                item_name=name,
-                detail=f"Existing {kind} removed.",
-            )
-        )
-
-    for key in sorted(before_items.keys() & after_items.keys()):
-        old_sig = before_items[key]
-        new_sig = after_items[key]
-        if old_sig != new_sig:
-            _kind, name = key
-            changes.append(
-                SemanticChange(
-                    kind="signature_changed",
-                    item_name=name,
-                    detail=f"Signature changed from `{old_sig}` to `{new_sig}`.",
-                )
-            )
-
+    changes.extend(_to_model_change(change) for change in _diff_skeletons(before_skel, after_skel))
     return changes

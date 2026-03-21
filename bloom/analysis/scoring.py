@@ -106,6 +106,72 @@ def risk_score_and_reasoning(
     return min(score, 10), reasons, flags
 
 
+def _is_annotation_only_change(change: SemanticChange) -> bool:
+    """Return True if a signature_changed entry is a return-annotation addition
+    only — i.e. signatures are identical after stripping everything from '->'
+    onwards. Intentionally conservative: only catches return annotation additions.
+    """
+    if change.kind != "signature_changed":
+        return False
+    old = change.old_value
+    new = change.new_value
+    if not isinstance(old, str) or not isinstance(new, str):
+        return False
+    return old.split("->")[0].rstrip() == new.split("->")[0].rstrip()
+
+
+def _decorator_name(raw: str) -> str:
+    """Normalize '@login_required' or '@cached(ttl=60)' to 'login_required'."""
+    return raw.lstrip("@").split("(")[0].lower()
+
+
+_HIGH_SENSITIVITY_PATTERNS = (
+    "login", "auth", "permission", "require",
+    "route", "transaction", "atomic",
+)
+
+_MEDIUM_SENSITIVITY_PATTERNS = (
+    "cache", "retry", "backoff", "trace",
+    "instrument", "timeout", "rate_limit", "throttle",
+)
+
+# TODO: consider making these configurable (e.g. via pyproject.toml or a
+# bloom config file) so patterns can be updated without a code change.
+
+
+def _as_decorator_tuple(value: str | tuple[str, ...] | None) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, tuple):
+        return value
+    return (value,)
+
+
+def _decorator_focus_weight(
+    old_value: str | tuple[str, ...] | None,
+    new_value: str | tuple[str, ...] | None,
+) -> tuple[int, str]:
+    combined = _as_decorator_tuple(old_value) + _as_decorator_tuple(new_value)
+
+    names = [_decorator_name(d) for d in combined]
+
+    if any(
+        pattern in name
+        for name in names
+        for pattern in _HIGH_SENSITIVITY_PATTERNS
+    ):
+        return 4, "Sensitive decorator semantics changed."
+
+    if any(
+        pattern in name
+        for name in names
+        for pattern in _MEDIUM_SENSITIVITY_PATTERNS
+    ):
+        return 3, "Behavioral decorator semantics changed."
+
+    return 2, "Decorator semantics changed."
+
+
 def review_focus_score(
     path: str,
     semantic_changes: list[SemanticChange],
@@ -128,8 +194,12 @@ def review_focus_score(
 
     for change in semantic_changes:
         if change.kind == "signature_changed":
-            score += 4
-            reasons.append("Signature changed.")
+            if _is_annotation_only_change(change):
+                score += 1
+                reasons.append("Return annotation added (type hint only, no behavioral change).")
+            else:
+                score += 4
+                reasons.append("Signature changed.")
 
         elif change.kind == "item_removed":
             score += 5
@@ -142,6 +212,15 @@ def review_focus_score(
         elif change.kind == "file_deleted":
             score += 5
             reasons.append("File deleted.")
+
+        elif change.kind in {"decorator_added", "decorator_removed", "decorator_changed"}:
+            weight, reason = _decorator_focus_weight(change.old_value, change.new_value)
+            score += weight
+            reasons.append(reason)
+
+        elif change.kind == "path_changed":
+            score += 1
+            reasons.append("File path changed.")
 
     if facts["has_dependents"]:
         score += 2

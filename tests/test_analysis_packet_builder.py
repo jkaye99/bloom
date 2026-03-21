@@ -5,7 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from bloom.analysis.packet_builder import build_review_packet
+from bloom.analysis.packet_builder import (
+    _all_changes_annotation_only,
+    _is_annotation_only,
+    build_review_packet,
+)
 from bloom.models import ChangedFile, SemanticChange
 
 
@@ -129,8 +133,8 @@ def test_build_review_packet_builds_impacts_neighbors_and_summary(
 
     def fake_semantic_changes(repo_root: Path, merge_base: str, changed: ChangedFile):
         if changed.path == "bloom/app.py":
-            return [SemanticChange(kind="signature_changed", item_name="run_review_job", detail="changed")]
-        return [SemanticChange(kind="path_changed", item_name=changed.path, detail="renamed")]
+            return [SemanticChange(kind="signature_changed", item_kind="Function", item_name="run_review_job", detail="changed")]
+        return [SemanticChange(kind="path_changed", item_kind="file", item_name=changed.path, detail="renamed")]
 
     monkeypatch.setattr(packet_builder_module, "semantic_changes", fake_semantic_changes)
 
@@ -184,7 +188,7 @@ def test_build_review_packet_builds_impacts_neighbors_and_summary(
     assert factory_impact.component_size == 1
     assert factory_impact.component_members == ["bloom/providers/factory.py"]
     assert "Change origin is staged; this may represent local work in progress." in factory_impact.notes
-    assert "Path changed from bloom/old_factory.py to bloom/providers/factory.py." in factory_impact.notes
+    assert "1 dependent(s) also updated in this change set: bloom/app.py." in factory_impact.notes
 
     neighbor_paths = [n.path for n in packet.neighbors]
     assert neighbor_paths == [
@@ -208,6 +212,9 @@ def test_build_review_packet_builds_impacts_neighbors_and_summary(
 
     assert "2 changed file entries analyzed in mode 'all'." in packet.summary
     assert "Origins: committed=1, staged=1." in packet.summary
+    assert "2 files with semantic changes" in packet.summary
+    assert "0 with decorator changes" in packet.summary
+    assert "2 with analysis notes" in packet.summary
     assert "4 neighboring files included as compact context." in packet.summary
     assert "Highest-focus entries: bloom/app.py [committed] (focus=9), bloom/providers/factory.py [staged] (focus=5)." in packet.summary
 
@@ -339,6 +346,310 @@ def test_build_review_packet_handles_no_changed_files_summary_fields_via_empty_n
     assert packet.summary == (
         "0 changed file entries analyzed in mode 'staged'. "
         "Origins: none. "
+        "0 files with semantic changes, "
+        "0 with decorator changes, "
+        "0 with analysis notes. "
         "0 neighboring files included as compact context. "
         "Highest-focus entries: none."
     )
+
+
+def test_build_review_packet_notes_co_updated_dependents_and_dependencies(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """
+    When a file's dependents and/or dependencies are also in the changed set,
+    the packet notes should explicitly record which ones were co-updated.
+    This gives the LLM concrete counter-evidence against speculative
+    'callers may be broken' findings.
+    """
+    import bloom.analysis.packet_builder as packet_builder_module
+
+    # middle.py depends on base.py and is depended on by top.py.
+    # All three are in the changed set.
+    changed_files = [
+        make_changed(path="base.py", change_origin="committed"),
+        make_changed(path="middle.py", change_origin="committed"),
+        make_changed(path="top.py", change_origin="committed"),
+    ]
+
+    graph = FakeGraph(
+        dependencies={
+            "base.py": [],
+            "middle.py": ["base.py"],
+            "top.py": ["middle.py"],
+        },
+        dependents={
+            "base.py": ["middle.py"],
+            "middle.py": ["top.py"],
+            "top.py": [],
+        },
+        components=[],
+    )
+
+    monkeypatch.setattr(packet_builder_module, "list_project_files", lambda repo_root: ["dummy.py"])
+    monkeypatch.setattr(packet_builder_module, "build_dependency_graph", lambda repo_root, files: graph)
+    monkeypatch.setattr(
+        packet_builder_module,
+        "safe_skeleton",
+        lambda repo_root, rel: (None, f"COMPACT:{rel}", []),
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "risk_score_and_reasoning",
+        lambda path, deps, dependents, comp_score, comp_size: (0, [], []),
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "semantic_changes",
+        lambda repo_root, merge_base, changed: [],
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "review_focus_score",
+        lambda path, changes, deps, dependents, comp_score, comp_size, patch: (0, []),
+    )
+
+    packet = build_review_packet(
+        repo_root=tmp_path,
+        base_ref="main",
+        merge_base="abc123",
+        changed_files=changed_files,
+        review_mode="branch",
+        architectural_memory={},
+    )
+
+    impacts_by_path = {impact.path: impact for impact in packet.impacts}
+
+    # base.py has middle.py as a dependent — and middle.py is in the changed set
+    base_notes = impacts_by_path["base.py"].notes
+    assert any("1 dependent(s) also updated in this change set: middle.py" in n for n in base_notes)
+    assert not any("dependenc" in n for n in base_notes)  # no dependency note — base has none
+
+    # middle.py has both base.py (dependency) and top.py (dependent) in the changed set
+    middle_notes = impacts_by_path["middle.py"].notes
+    assert any("1 dependent(s) also updated in this change set: top.py" in n for n in middle_notes)
+    assert any("1 dependency also updated in this change set: base.py" in n for n in middle_notes)
+
+    # top.py has middle.py as a dependency — and middle.py is in the changed set
+    top_notes = impacts_by_path["top.py"].notes
+    assert any("1 dependency also updated in this change set: middle.py" in n for n in top_notes)
+    assert not any("dependent(s)" in n for n in top_notes)  # no dependent note — top has none
+
+
+# ── _is_annotation_only ───────────────────────────────────────────────────────
+
+def test_is_annotation_only_detects_return_annotation_addition() -> None:
+    change = SemanticChange(
+        kind="signature_changed",
+        item_kind="Function",
+        item_name="safe_skeleton",
+        detail="Signature changed.",
+        old_value="def safe_skeleton(repo_root: Path, rel: str)",
+        new_value="def safe_skeleton(repo_root: Path, rel: str) -> tuple[str | None, str | None, list[str]]",
+    )
+    assert _is_annotation_only(change) is True
+
+
+def test_is_annotation_only_returns_false_for_real_signature_change() -> None:
+    change = SemanticChange(
+        kind="signature_changed",
+        item_kind="Function",
+        item_name="run",
+        detail="Signature changed.",
+        old_value="def run(self)",
+        new_value="def run(self, config: Config)",
+    )
+    assert _is_annotation_only(change) is False
+
+
+def test_is_annotation_only_returns_false_for_non_signature_change() -> None:
+    change = SemanticChange(
+        kind="item_added",
+        item_kind="Function",
+        item_name="new_fn",
+        detail="New Function added.",
+        new_value="def new_fn(): ...",
+    )
+    assert _is_annotation_only(change) is False
+
+
+def test_is_annotation_only_returns_false_when_values_are_none() -> None:
+    change = SemanticChange(
+        kind="signature_changed",
+        item_kind="Function",
+        item_name="fn",
+        detail="Signature changed.",
+    )
+    assert _is_annotation_only(change) is False
+
+
+def test_all_changes_annotation_only_returns_true_when_all_are_annotations() -> None:
+    changes = [
+        SemanticChange(
+            kind="signature_changed",
+            item_kind="Function",
+            item_name="fn_a",
+            detail="Signature changed.",
+            old_value="def fn_a(x)",
+            new_value="def fn_a(x) -> None",
+        ),
+        SemanticChange(
+            kind="signature_changed",
+            item_kind="Function",
+            item_name="fn_b",
+            detail="Signature changed.",
+            old_value="def fn_b(path)",
+            new_value="def fn_b(path) -> str",
+        ),
+    ]
+    assert _all_changes_annotation_only(changes) is True
+
+
+def test_all_changes_annotation_only_returns_false_when_mixed_with_real_change() -> None:
+    changes = [
+        SemanticChange(
+            kind="signature_changed",
+            item_kind="Function",
+            item_name="fn_a",
+            detail="Signature changed.",
+            old_value="def fn_a(x)",
+            new_value="def fn_a(x) -> None",
+        ),
+        SemanticChange(
+            kind="item_added",
+            item_kind="Function",
+            item_name="fn_new",
+            detail="New Function added.",
+            new_value="def fn_new(): ...",
+        ),
+    ]
+    assert _all_changes_annotation_only(changes) is False
+
+
+def test_all_changes_annotation_only_returns_false_for_empty_list() -> None:
+    assert _all_changes_annotation_only([]) is False
+
+
+# ── annotation-only note integration ─────────────────────────────────────────
+
+def test_build_review_packet_adds_annotation_only_note_when_all_changes_are_annotations(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.analysis.packet_builder as packet_builder_module
+
+    changed_files = [
+        make_changed(path="bloom/skeletons.py", change_origin="committed"),
+    ]
+
+    graph = FakeGraph(dependencies={"bloom/skeletons.py": []}, dependents={"bloom/skeletons.py": []})
+
+    monkeypatch.setattr(packet_builder_module, "list_project_files", lambda repo_root: ["dummy.py"])
+    monkeypatch.setattr(packet_builder_module, "build_dependency_graph", lambda repo_root, files: graph)
+    monkeypatch.setattr(
+        packet_builder_module,
+        "safe_skeleton",
+        lambda repo_root, rel: (None, "COMPACT", []),
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "risk_score_and_reasoning",
+        lambda path, deps, dependents, comp_score, comp_size: (0, [], []),
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "review_focus_score",
+        lambda path, changes, deps, dependents, comp_score, comp_size, patch: (0, []),
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "semantic_changes",
+        lambda repo_root, merge_base, changed: [
+            SemanticChange(
+                kind="signature_changed",
+                item_kind="Function",
+                item_name="safe_skeleton",
+                detail="Signature changed.",
+                old_value="def safe_skeleton(repo_root: Path, rel: str)",
+                new_value="def safe_skeleton(repo_root: Path, rel: str) -> tuple[str | None, str | None, list[str]]",
+            ),
+        ],
+    )
+
+    packet = build_review_packet(
+        repo_root=tmp_path,
+        base_ref="main",
+        merge_base="abc123",
+        changed_files=changed_files,
+        review_mode="branch",
+        architectural_memory={},
+    )
+
+    notes = packet.impacts[0].notes
+    assert "All structural changes are type annotation additions only — no behavioral change." in notes
+
+
+def test_build_review_packet_does_not_add_annotation_only_note_for_real_changes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.analysis.packet_builder as packet_builder_module
+
+    changed_files = [
+        make_changed(path="bloom/skeletons.py", change_origin="committed"),
+    ]
+
+    graph = FakeGraph(dependencies={"bloom/skeletons.py": []}, dependents={"bloom/skeletons.py": []})
+
+    monkeypatch.setattr(packet_builder_module, "list_project_files", lambda repo_root: ["dummy.py"])
+    monkeypatch.setattr(packet_builder_module, "build_dependency_graph", lambda repo_root, files: graph)
+    monkeypatch.setattr(
+        packet_builder_module,
+        "safe_skeleton",
+        lambda repo_root, rel: (None, "COMPACT", []),
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "risk_score_and_reasoning",
+        lambda path, deps, dependents, comp_score, comp_size: (0, [], []),
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "review_focus_score",
+        lambda path, changes, deps, dependents, comp_score, comp_size, patch: (0, []),
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "semantic_changes",
+        lambda repo_root, merge_base, changed: [
+            SemanticChange(
+                kind="signature_changed",
+                item_kind="Function",
+                item_name="safe_skeleton",
+                detail="Signature changed.",
+                old_value="def safe_skeleton(repo_root: Path, rel: str)",
+                new_value="def safe_skeleton(repo_root: Path, rel: str) -> tuple[str | None, str | None, list[str]]",
+            ),
+            SemanticChange(
+                kind="item_added",
+                item_kind="Function",
+                item_name="new_helper",
+                detail="New Function added.",
+                new_value="def new_helper(): ...",
+            ),
+        ],
+    )
+
+    packet = build_review_packet(
+        repo_root=tmp_path,
+        base_ref="main",
+        merge_base="abc123",
+        changed_files=changed_files,
+        review_mode="branch",
+        architectural_memory={},
+    )
+
+    notes = packet.impacts[0].notes
+    assert not any("annotation" in n for n in notes)

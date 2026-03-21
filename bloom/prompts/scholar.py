@@ -23,6 +23,17 @@ Strict requirements:
 - Use neighbors only for architectural context.
 - Be specific and evidence-driven.
 - Do not output final user-facing review findings yet.
+
+Evidence standards for observed_risks:
+- A risk is only valid if it is directly observable in the patch, semantic_changes, notes, or immediate architectural context — not inferred from general patterns.
+- If the packet shows that a caller was also changed alongside a callee, do not flag the caller as potentially broken unless the packet shows a specific mismatch.
+- Adding type annotations or optional fields with defaults is NOT a breaking change and must not be flagged as a risk.
+- Do not raise risks about hardcoded values, configuration externalization, or maintainability patterns unless the patch shows a specific structural problem or inconsistency.
+- Risks phrased as "could", "may", or "might" must cite specific evidence from the packet, not general possibility.
+- Architectural centrality, dependency relationships, risk_score, and review_focus_score are prioritization signals, not proof of a defect.
+- Neighbors are for immediate architectural context only; they do not by themselves prove that the changed file is wrong.
+- If evidence is weak or incomplete, prefer a cautious observation or suggested_followup over a strong risk claim.
+- Prefer "no clear issue found" over generic or speculative concerns.
 """
 
 SCHOLAR_OUTPUT_SCHEMA = {
@@ -31,10 +42,10 @@ SCHOLAR_OUTPUT_SCHEMA = {
             "file": "path/to/file",
             "change_origin": "committed | staged | unstaged",
             "observations": [
-                "specific technical observation"
+                "specific technical observation grounded in the patch or semantic_changes"
             ],
-            "potential_risks": [
-                "possible risk or failure mode"
+            "observed_risks": [
+                "observed risk with specific evidence — not a general possibility"
             ],
             "suggested_followups": [
                 "test, validation, or review follow-up"
@@ -81,8 +92,11 @@ def build_scholar_prompt(packet: ReviewPacket, priority_entries: list[tuple[str,
                 "semantic_changes": [
                     {
                         "kind": c.kind,
+                        "item_kind": c.item_kind,
                         "item_name": c.item_name,
                         "detail": c.detail,
+                        "old_value": c.old_value,
+                        "new_value": c.new_value,
                     }
                     for c in impact.semantic_changes
                 ],
@@ -119,8 +133,15 @@ def build_scholar_prompt(packet: ReviewPacket, priority_entries: list[tuple[str,
             "Focus only on priority_files.",
             "Use both path and change_origin.",
             "Use architectural_memory where it provides useful historical context.",
-            "Use neighbors only for architectural context.",
+            "Use neighbors only for immediate architectural context, not as proof of a defect.",
             "Keep observations concrete and evidence-driven.",
+            "Use semantic_changes, notes, and patch text as primary evidence.",
+            "Do not flag callers as potentially broken if the packet shows they were updated alongside the callee, unless the packet shows a specific mismatch.",
+            "Do not flag type annotation additions or optional dataclass fields as breaking changes.",
+            "Do not raise risks about hardcoded values or maintainability patterns unless the packet shows a specific structural inconsistency or concrete problem.",
+            "Architectural scores and dependency centrality should amplify evidence, not replace it.",
+            "observed_risks must cite specific evidence from the packet, not general patterns or possibilities.",
+            "If evidence is weak, prefer a suggested_followup over a strong risk claim.",
         ],
     )
 

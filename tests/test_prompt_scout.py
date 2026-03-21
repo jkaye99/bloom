@@ -52,8 +52,11 @@ def make_packet() -> ReviewPacket:
                 semantic_changes=[
                     SemanticChange(
                         kind="signature_changed",
+                        item_kind="Function",
                         item_name="run_review_job",
                         detail="signature changed",
+                        old_value="def run_review_job(): ...",
+                        new_value="def run_review_job(target): ...",
                     )
                 ],
                 review_focus_score=8,
@@ -85,7 +88,11 @@ def test_scout_system_prompt_contains_expected_guidance() -> None:
     assert "pull request triage" in SCOUT_SYSTEM_PROMPT
     assert "Output must be valid JSON." in SCOUT_SYSTEM_PROMPT
     assert "Treat the same path with different change_origin values as different review targets." in SCOUT_SYSTEM_PROMPT
-    assert "Prefer entries with higher review_focus_score." in SCOUT_SYSTEM_PROMPT
+    assert "Prioritize files with concrete semantic changes or analysis warnings." in SCOUT_SYSTEM_PROMPT
+    assert "Use review_focus_score and risk_score as supporting signals, not as sole justification." in SCOUT_SYSTEM_PROMPT
+    assert "Architectural centrality, dependency relationships, and component metadata should amplify concrete evidence, not replace it." in SCOUT_SYSTEM_PROMPT
+    assert "Do not prioritize a file solely because it is central, high fan-out, or historically important." in SCOUT_SYSTEM_PROMPT
+    assert "Prefer evidence-bearing changes over speculative risk." in SCOUT_SYSTEM_PROMPT
 
 
 def test_scout_output_schema_has_expected_shape() -> None:
@@ -110,6 +117,9 @@ def test_build_scout_prompt_contains_schema_constraints_and_packet_data() -> Non
 
     assert "priority_files must reference only entries present in changed_files." in prompt
     assert "Use both path and change_origin." in prompt
+    assert "Prefer entries with concrete semantic changes or analysis notes over entries that are only architecturally central." in prompt
+    assert "Use review_focus_score and risk_score as supporting signals, not as sole justification." in prompt
+    assert "Architectural importance should amplify evidence, not replace it." in prompt
     assert "Keep the list short and high-value." in prompt
 
     assert '"repo_root": "."' in prompt
@@ -148,8 +158,11 @@ def test_build_scout_prompt_includes_semantic_changes_in_compact_impacts() -> No
 
     assert '"semantic_changes"' in prompt
     assert '"kind": "signature_changed"' in prompt
+    assert '"item_kind": "Function"' in prompt
     assert '"item_name": "run_review_job"' in prompt
     assert '"detail": "signature changed"' in prompt
+    assert '"old_value": "def run_review_job(): ..."' in prompt
+    assert '"new_value": "def run_review_job(target): ..."' in prompt
 
 
 def test_build_scout_prompt_contains_valid_json_schema_block() -> None:
@@ -187,3 +200,8 @@ def test_build_scout_prompt_serializes_payload_json() -> None:
     assert first_impact["risk_score"] == 7
     assert first_impact["review_focus_score"] == 8
     assert first_impact["semantic_changes"][0]["kind"] == "signature_changed"
+    assert first_impact["semantic_changes"][0]["item_kind"] == "Function"
+    assert first_impact["semantic_changes"][0]["item_name"] == "run_review_job"
+    assert first_impact["semantic_changes"][0]["detail"] == "signature changed"
+    assert first_impact["semantic_changes"][0]["old_value"] == "def run_review_job(): ..."
+    assert first_impact["semantic_changes"][0]["new_value"] == "def run_review_job(target): ..."
