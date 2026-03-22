@@ -120,8 +120,19 @@ def _scholar(notes: list[dict] | None = None) -> dict:
     return {"notes": notes or [], "summary": "Scholar summary"}
 
 
-def _extract_payload(packet: ReviewPacket, scout_result: dict, scholar_result: dict) -> dict:
-    prompt = build_scribe_prompt(packet, scout_result, scholar_result)
+def _priority_entries(
+    entries: list[tuple[str, str]] | None = None,
+) -> list[tuple[str, str]]:
+    return entries or []
+
+
+def _extract_payload(
+    packet: ReviewPacket,
+    priority_entries: list[tuple[str, str]],
+    scout_result: dict,
+    scholar_result: dict,
+) -> dict:
+    prompt = build_scribe_prompt(packet, priority_entries, scout_result, scholar_result)
     return json.loads(prompt.split("Review materials:\n", 1)[1])
 
 
@@ -226,7 +237,7 @@ def test_scribe_system_prompt_prefers_missing_tests_over_weak_findings() -> None
 
 
 def test_scribe_system_prompt_prefers_no_issue_over_speculation() -> None:
-    assert "Prefer \"no strong issue found\" over speculative findings." in SCRIBE_SYSTEM_PROMPT
+    assert 'Prefer "no strong issue found" over speculative findings.' in SCRIBE_SYSTEM_PROMPT
 
 
 # ── system prompt — severity guidance ────────────────────────────────────────
@@ -294,32 +305,32 @@ def test_scribe_output_schema_architectural_notes_is_list_of_strings() -> None:
 # ── prompt structure ──────────────────────────────────────────────────────────
 
 def test_build_scribe_prompt_starts_with_task_instruction() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert prompt.startswith("Write the final first-pass review.")
 
 
 def test_build_scribe_prompt_contains_schema_block() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "Return ONLY a valid JSON object matching this schema:" in prompt
     assert json.dumps(SCRIBE_OUTPUT_SCHEMA, indent=2) in prompt
 
 
 def test_build_scribe_prompt_contains_constraints_section() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "Constraints:" in prompt
 
 
 def test_build_scribe_prompt_contains_review_materials_section() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "Review materials:" in prompt
 
 
 def test_build_scribe_prompt_payload_is_valid_json() -> None:
-    payload = _extract_payload(make_packet(), _scout(), _scholar())
+    payload = _extract_payload(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert isinstance(payload, dict)
 
@@ -328,7 +339,7 @@ def test_build_scribe_prompt_payload_is_valid_json() -> None:
 
 def test_build_scribe_prompt_payload_includes_summary_and_mode() -> None:
     packet = make_packet(review_mode="all")
-    payload = _extract_payload(packet, _scout(), _scholar())
+    payload = _extract_payload(packet, _priority_entries(), _scout(), _scholar())
 
     assert payload["summary"] == "Packet summary"
     assert payload["review_mode"] == "all"
@@ -337,7 +348,7 @@ def test_build_scribe_prompt_payload_includes_summary_and_mode() -> None:
 def test_build_scribe_prompt_payload_includes_architectural_memory() -> None:
     memory = {"runs": 7, "known_hotspots": [{"path": "bloom/app.py", "times_seen": 4}]}
     packet = make_packet(architectural_memory=memory)
-    payload = _extract_payload(packet, _scout(), _scholar())
+    payload = _extract_payload(packet, _priority_entries(), _scout(), _scholar())
 
     assert payload["architectural_memory"] == memory
 
@@ -345,7 +356,7 @@ def test_build_scribe_prompt_payload_includes_architectural_memory() -> None:
 def test_build_scribe_prompt_payload_includes_scout_and_scholar_verbatim() -> None:
     scout_result = {"priority_files": [], "summary": "Scout said X"}
     scholar_result = {"notes": [], "summary": "Scholar said Y"}
-    payload = _extract_payload(make_packet(), scout_result, scholar_result)
+    payload = _extract_payload(make_packet(), _priority_entries(), scout_result, scholar_result)
 
     assert payload["scout"] == scout_result
     assert payload["scholar"] == scholar_result
@@ -354,13 +365,13 @@ def test_build_scribe_prompt_payload_includes_scout_and_scholar_verbatim() -> No
 # ── changed file overview ─────────────────────────────────────────────────────
 
 def test_build_scribe_prompt_changed_file_overview_length() -> None:
-    payload = _extract_payload(make_packet(), _scout(), _scholar())
+    payload = _extract_payload(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert len(payload["changed_file_overview"]) == 3
 
 
 def test_build_scribe_prompt_changed_file_overview_fields() -> None:
-    payload = _extract_payload(make_packet(), _scout(), _scholar())
+    payload = _extract_payload(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert payload["changed_file_overview"][0] == {
         "path": "bloom/app.py",
@@ -394,7 +405,7 @@ def test_build_scribe_prompt_changed_file_overview_includes_old_path_for_renames
     ]
     impacts = [FileImpact(path="bloom/new_name.py", change_origin="committed")]
     packet = make_packet(changed_files=changed_files, impacts=impacts)
-    payload = _extract_payload(packet, _scout(), _scholar())
+    payload = _extract_payload(packet, _priority_entries(), _scout(), _scholar())
 
     overview = payload["changed_file_overview"][0]
     assert overview["path"] == "bloom/new_name.py"
@@ -402,95 +413,74 @@ def test_build_scribe_prompt_changed_file_overview_includes_old_path_for_renames
     assert overview["status"] == "R100"
 
 
-# ── scout priority selection ──────────────────────────────────────────────────
+# ── provided priority entries ─────────────────────────────────────────────────
 
-def test_build_scribe_prompt_uses_scout_priorities_when_valid() -> None:
-    scout_result = _scout([
+def test_build_scribe_prompt_includes_priority_files_verbatim() -> None:
+    priority_entries = _priority_entries(
+        [
+            ("bloom/providers/factory.py", "staged"),
+            ("bloom/app.py", "committed"),
+        ]
+    )
+    payload = _extract_payload(make_packet(), priority_entries, _scout(), _scholar())
+
+    assert payload["priority_files"] == [
         {"path": "bloom/providers/factory.py", "change_origin": "staged"},
         {"path": "bloom/app.py", "change_origin": "committed"},
-    ])
-    payload = _extract_payload(make_packet(), scout_result, _scholar())
-
-    paths_and_origins = {
-        (i["path"], i["change_origin"])
-        for i in payload["priority_impacts"]
-    }
-    assert paths_and_origins == {
-        ("bloom/providers/factory.py", "staged"),
-        ("bloom/app.py", "committed"),
-    }
+    ]
 
 
-def test_build_scribe_prompt_falls_back_when_no_valid_scout_selection() -> None:
-    scout_result = _scout([
-        {"path": 123, "change_origin": "committed"},
-        {"path": "bloom/app.py", "change_origin": None},
-    ])
-    payload = _extract_payload(make_packet(), scout_result, _scholar())
+def test_build_scribe_prompt_priority_impacts_follow_priority_entry_order() -> None:
+    priority_entries = _priority_entries(
+        [
+            ("bloom/providers/factory.py", "staged"),
+            ("bloom/app.py", "committed"),
+        ]
+    )
+    payload = _extract_payload(make_packet(), priority_entries, _scout(), _scholar())
 
     assert [
         (i["path"], i["change_origin"])
         for i in payload["priority_impacts"]
     ] == [
-        ("bloom/app.py", "committed"),
         ("bloom/providers/factory.py", "staged"),
-        ("bloom/cli.py", "unstaged"),
+        ("bloom/app.py", "committed"),
     ]
 
 
-def test_build_scribe_prompt_fallback_orders_by_focus_then_risk_then_path() -> None:
-    impacts = [
-        FileImpact(path="c.py", change_origin="committed", review_focus_score=5, risk_score=3),
-        FileImpact(path="a.py", change_origin="committed", review_focus_score=9, risk_score=1),
-        FileImpact(path="b.py", change_origin="committed", review_focus_score=9, risk_score=4),
-        FileImpact(path="d.py", change_origin="committed", review_focus_score=2, risk_score=8),
-        FileImpact(path="e.py", change_origin="committed", review_focus_score=1, risk_score=1),
-    ]
-    changed_files = [
-        ChangedFile(path=f"{c}.py", status="M", change_origin="committed")
-        for c in "cabde"
-    ]
-    packet = make_packet(impacts=impacts, changed_files=changed_files)
-    payload = _extract_payload(packet, _scout([]), _scholar())
+def test_build_scribe_prompt_ignores_priority_entries_not_present_in_packet() -> None:
+    priority_entries = _priority_entries(
+        [
+            ("does/not/exist.py", "committed"),
+            ("bloom/app.py", "committed"),
+        ]
+    )
+    payload = _extract_payload(make_packet(), priority_entries, _scout(), _scholar())
 
-    # Sorted by (-focus, -risk, path): b(-9,-4), a(-9,-1), c(-5,-3), d(-2,-8)
-    assert [i["path"] for i in payload["priority_impacts"]] == [
-        "b.py", "a.py", "c.py", "d.py",
-    ]
-
-
-def test_build_scribe_prompt_fallback_caps_at_four_impacts() -> None:
-    impacts = [
-        FileImpact(path=f"{i}.py", change_origin="committed", review_focus_score=10 - i, risk_score=1)
-        for i in range(6)
-    ]
-    changed_files = [
-        ChangedFile(path=f"{i}.py", status="M", change_origin="committed")
-        for i in range(6)
-    ]
-    packet = make_packet(impacts=impacts, changed_files=changed_files)
-    payload = _extract_payload(packet, _scout([]), _scholar())
-
-    assert len(payload["priority_impacts"]) == 4
-
-
-def test_build_scribe_prompt_scout_invalid_entries_skipped_valid_ones_used() -> None:
-    scout_result = _scout([
+    assert payload["priority_files"] == [
+        {"path": "does/not/exist.py", "change_origin": "committed"},
         {"path": "bloom/app.py", "change_origin": "committed"},
-        {"path": None, "change_origin": "committed"},
-        {"path": "bloom/cli.py"},
-    ])
-    payload = _extract_payload(make_packet(), scout_result, _scholar())
+    ]
+    assert [
+        (i["path"], i["change_origin"])
+        for i in payload["priority_impacts"]
+    ] == [
+        ("bloom/app.py", "committed"),
+    ]
 
-    assert len(payload["priority_impacts"]) == 1
-    assert payload["priority_impacts"][0]["path"] == "bloom/app.py"
+
+def test_build_scribe_prompt_empty_priority_entries_produces_empty_priority_impacts() -> None:
+    payload = _extract_payload(make_packet(), _priority_entries([]), _scout(), _scholar())
+
+    assert payload["priority_files"] == []
+    assert payload["priority_impacts"] == []
 
 
 # ── priority impact field serialization ──────────────────────────────────────
 
 def test_build_scribe_prompt_serializes_all_priority_impact_fields() -> None:
-    scout_result = _scout([{"path": "bloom/app.py", "change_origin": "committed"}])
-    payload = _extract_payload(make_packet(), scout_result, _scholar())
+    priority_entries = _priority_entries([("bloom/app.py", "committed")])
+    payload = _extract_payload(make_packet(), priority_entries, _scout(), _scholar())
 
     impact = payload["priority_impacts"][0]
     assert impact["path"] == "bloom/app.py"
@@ -503,8 +493,8 @@ def test_build_scribe_prompt_serializes_all_priority_impact_fields() -> None:
 
 
 def test_build_scribe_prompt_serializes_semantic_changes_with_old_new_values() -> None:
-    scout_result = _scout([{"path": "bloom/app.py", "change_origin": "committed"}])
-    payload = _extract_payload(make_packet(), scout_result, _scholar())
+    priority_entries = _priority_entries([("bloom/app.py", "committed")])
+    payload = _extract_payload(make_packet(), priority_entries, _scout(), _scholar())
 
     change = payload["priority_impacts"][0]["semantic_changes"][0]
     assert change["kind"] == "signature_changed"
@@ -532,10 +522,18 @@ def test_build_scribe_prompt_serializes_decorator_tuple_values_as_lists() -> Non
             ],
         )
     ]
-    changed_files = [ChangedFile(path="bloom/api.py", status="M", change_origin="committed")]
+    changed_files = [
+        ChangedFile(
+            path="bloom/api.py",
+            status="M",
+            patch=None,
+            change_origin="committed",
+            old_path=None,
+        )
+    ]
     packet = make_packet(impacts=impacts, changed_files=changed_files)
-    scout_result = _scout([{"path": "bloom/api.py", "change_origin": "committed"}])
-    payload = _extract_payload(packet, scout_result, _scholar())
+    priority_entries = _priority_entries([("bloom/api.py", "committed")])
+    payload = _extract_payload(packet, priority_entries, _scout(), _scholar())
 
     change = payload["priority_impacts"][0]["semantic_changes"][0]
     assert change["old_value"] == ["@cached"]
@@ -557,10 +555,18 @@ def test_build_scribe_prompt_serializes_none_old_new_values() -> None:
             ],
         )
     ]
-    changed_files = [ChangedFile(path="bloom/app.py", status="M", change_origin="committed")]
+    changed_files = [
+        ChangedFile(
+            path="bloom/app.py",
+            status="M",
+            patch=None,
+            change_origin="committed",
+            old_path=None,
+        )
+    ]
     packet = make_packet(impacts=impacts, changed_files=changed_files)
-    scout_result = _scout([{"path": "bloom/app.py", "change_origin": "committed"}])
-    payload = _extract_payload(packet, scout_result, _scholar())
+    priority_entries = _priority_entries([("bloom/app.py", "committed")])
+    payload = _extract_payload(packet, priority_entries, _scout(), _scholar())
 
     change = payload["priority_impacts"][0]["semantic_changes"][0]
     assert change["old_value"] is None
@@ -570,66 +576,66 @@ def test_build_scribe_prompt_serializes_none_old_new_values() -> None:
 # ── constraint rules ──────────────────────────────────────────────────────────
 
 def test_build_scribe_prompt_contains_limit_findings_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "Limit findings to the most important non-redundant issues." in prompt
 
 
 def test_build_scribe_prompt_contains_combine_overlapping_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "If two observations describe the same risk, combine them." in prompt
 
 
 def test_build_scribe_prompt_contains_prefer_packet_evidence_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "Prefer evidence from selected changed file entries; use historical memory only when it materially helps." in prompt
 
 
 def test_build_scribe_prompt_contains_scores_not_proof_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "Pay the most attention to entries with the highest risk_score and review_focus_score, but do not treat those scores as proof of a defect." in prompt
 
 
 def test_build_scribe_prompt_contains_high_value_signals_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "Treat signature changes, removed items, file deletion, decorator changes, renames/path changes, parse/analysis notes, and change-origin context as high-value review signals." in prompt
 
 
 def test_build_scribe_prompt_contains_no_invented_callers_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "Do not invent downstream callers, unknown integrations, or unsupported failure paths." in prompt
 
 
 def test_build_scribe_prompt_contains_no_breaking_change_without_mismatch_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "Do not call something a breaking change without a specific mismatch or affected caller shown in the packet or scholar notes." in prompt
 
 
 def test_build_scribe_prompt_contains_no_generic_maintainability_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "Do not emit findings for generic future maintainability or extensibility concerns unless they are directly tied to changed behavior." in prompt
 
 
 def test_build_scribe_prompt_contains_weak_evidence_prefers_missing_tests_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "When evidence is weak, prefer missing_tests or architectural_notes over a finding." in prompt
 
 
 def test_build_scribe_prompt_contains_concrete_evidence_required_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "Every finding must cite concrete packet evidence, not only broad architectural importance." in prompt
 
 
 def test_build_scribe_prompt_contains_counter_evidence_annotation_only_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _scout(), _scholar())
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
     assert "Treat impact notes stating annotation-only changes or co-updated dependents/dependencies as counter-evidence that should suppress api_contract findings." in prompt

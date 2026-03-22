@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from .analysis import build_review_packet
+from .analysis.packet_builder import build_review_packet
 from .git_tools import (
     GitError,
     collect_changes,
@@ -14,7 +14,7 @@ from .git_tools import (
 )
 from .memory import load_memory, summarize_memory, update_memory
 from .models import ChangedFile, ReviewPacket, ReviewResult, ScholarResult, ScoutResult
-from .providers import create_provider
+from .providers.factory import create_provider
 from .review import run_review_pipeline
 
 

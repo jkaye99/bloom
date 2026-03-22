@@ -639,3 +639,45 @@ def test_build_scholar_prompt_contains_weak_evidence_prefers_followup_rule() -> 
     prompt = build_scholar_prompt(packet, [("bloom/app.py", "committed")])
 
     assert "If evidence is weak, prefer a suggested_followup over a strong risk claim." in prompt
+
+
+def test_build_scholar_prompt_payload_impacts_preserve_priority_order() -> None:
+    impacts = [
+        FileImpact(path="bloom/app.py", change_origin="committed", risk_score=1),
+        FileImpact(path="bloom/review.py", change_origin="committed", risk_score=1),
+    ]
+    changed_files = [
+        ChangedFile(path="bloom/app.py", status="M", change_origin="committed"),
+        ChangedFile(path="bloom/review.py", status="M", change_origin="committed"),
+    ]
+    packet = make_packet(impacts=impacts, changed_files=changed_files)
+    priorities = [("bloom/review.py", "committed"), ("bloom/app.py", "committed")]
+    payload = _extract_payload(packet, priorities)
+
+    assert [
+        (impact["path"], impact["change_origin"])
+        for impact in payload["impacts"]
+    ] == [
+        ("bloom/review.py", "committed"),
+        ("bloom/app.py", "committed"),
+    ]
+
+
+def test_build_scholar_prompt_payload_keeps_priority_files_verbatim_but_filters_impacts() -> None:
+    packet = make_packet()
+    priorities = [
+        ("bloom/missing.py", "committed"),
+        ("bloom/app.py", "committed"),
+    ]
+    payload = _extract_payload(packet, priorities)
+
+    assert payload["priority_files"] == [
+        {"path": "bloom/missing.py", "change_origin": "committed"},
+        {"path": "bloom/app.py", "change_origin": "committed"},
+    ]
+    assert [
+        (impact["path"], impact["change_origin"])
+        for impact in payload["impacts"]
+    ] == [
+        ("bloom/app.py", "committed"),
+    ]
