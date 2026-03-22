@@ -86,12 +86,16 @@ def make_packet() -> ReviewPacket:
 
 def test_scout_system_prompt_contains_expected_guidance() -> None:
     assert "pull request triage" in SCOUT_SYSTEM_PROMPT
+    assert "Your only job is to rank the changed file entries that deserve the deepest review attention." in SCOUT_SYSTEM_PROMPT
+    assert "Select review targets, not final findings." in SCOUT_SYSTEM_PROMPT
     assert "Output must be valid JSON." in SCOUT_SYSTEM_PROMPT
     assert "Treat the same path with different change_origin values as different review targets." in SCOUT_SYSTEM_PROMPT
-    assert "Prioritize files with concrete semantic changes or analysis warnings." in SCOUT_SYSTEM_PROMPT
-    assert "Use review_focus_score and risk_score as supporting signals, not as sole justification." in SCOUT_SYSTEM_PROMPT
-    assert "Architectural centrality, dependency relationships, and component metadata should amplify concrete evidence, not replace it." in SCOUT_SYSTEM_PROMPT
-    assert "Do not prioritize a file solely because it is central, high fan-out, or historically important." in SCOUT_SYSTEM_PROMPT
+    assert "Prefer entries with concrete semantic changes, analysis notes, parse warnings, or other direct evidence-bearing changes." in SCOUT_SYSTEM_PROMPT
+    assert "Prefer production code, entrypoints, import-boundary changes, provider-selection changes, runtime/configuration boundary changes, and shared serialization or orchestration changes over tests when both are updated together." in SCOUT_SYSTEM_PROMPT
+    assert "Treat tests mainly as supporting evidence for a source-file change, not as primary review targets, unless the test introduces new logic or is the clearest place where a contract change is visible." in SCOUT_SYSTEM_PROMPT
+    assert "When the shortlist is limited, prefer coverage across distinct source-level change clusters rather than selecting multiple files that mostly reflect the same change." in SCOUT_SYSTEM_PROMPT
+    assert "Use review_focus_score, risk_score, architectural centrality, dependency relationships, component metadata, and architectural_memory as supporting prioritization signals, not as sole justification." in SCOUT_SYSTEM_PROMPT
+    assert "Do not prioritize a file only because it is central, historically important, high fan-out, or otherwise architecturally prominent." in SCOUT_SYSTEM_PROMPT
     assert "Prefer evidence-bearing changes over speculative risk." in SCOUT_SYSTEM_PROMPT
 
 
@@ -117,10 +121,11 @@ def test_build_scout_prompt_contains_schema_constraints_and_packet_data() -> Non
 
     assert "priority_files must reference only entries present in changed_files." in prompt
     assert "Use both path and change_origin." in prompt
-    assert "Prefer entries with concrete semantic changes or analysis notes over entries that are only architecturally central." in prompt
-    assert "Use review_focus_score and risk_score as supporting signals, not as sole justification." in prompt
-    assert "Architectural importance should amplify evidence, not replace it." in prompt
-    assert "Keep the list short and high-value." in prompt
+    assert "Return a short ranked shortlist, not an exhaustive list." in prompt
+    assert "Prefer entries with concrete semantic changes, analysis notes, parse warnings, deletions, renames, decorator changes, or signature changes." in prompt
+    assert "Prefer production code and runtime-boundary changes over tests when both are updated together." in prompt
+    assert "Use review_focus_score, risk_score, architectural importance, dependency relationships, and historical context as supporting signals, not sole justification." in prompt
+    assert "Do not prioritize an entry only because it is central, historically important, or high fan-out." in prompt
 
     assert '"repo_root": "."' in prompt
     assert '"base_ref": "main"' in prompt

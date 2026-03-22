@@ -20,19 +20,22 @@ def build_scribe_prompt(
 ) -> str:
     selected_impacts = ordered_priority_impacts(packet, priority_entries)
 
+    changed_file_overview = [
+        serialize_changed_file_overview(changed_file)
+        for changed_file in packet.changed_files
+    ]
+    priority_impacts = [
+        serialize_scribe_priority_impact(impact)
+        for impact in selected_impacts
+    ]
+
     payload = {
         "summary": packet.summary,
         "review_mode": packet.review_mode,
         "architectural_memory": packet.architectural_memory,
-        "changed_file_overview": [
-            serialize_changed_file_overview(changed_file)
-            for changed_file in packet.changed_files
-        ],
+        "changed_file_overview": changed_file_overview,
         "priority_files": serialize_priority_files(priority_entries),
-        "priority_impacts": [
-            serialize_scribe_priority_impact(impact)
-            for impact in selected_impacts
-        ],
+        "priority_impacts": priority_impacts,
         "scout": scout_result,
         "scholar": scholar_result,
     }

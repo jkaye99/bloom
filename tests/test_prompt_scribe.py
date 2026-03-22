@@ -136,12 +136,13 @@ def _extract_payload(
     return json.loads(prompt.split("Review materials:\n", 1)[1])
 
 
-# ── system prompt — role and json requirements ────────────────────────────────
+# ── system prompt — role and core standards ───────────────────────────────────
 
 def test_scribe_system_prompt_describes_role() -> None:
     assert "final first-pass review" in SCRIBE_SYSTEM_PROMPT
     assert "make human review easier" in SCRIBE_SYSTEM_PROMPT
     assert "not to rewrite the code" in SCRIBE_SYSTEM_PROMPT
+    assert "Work from evidence, not suspicion." in SCRIBE_SYSTEM_PROMPT
 
 
 def test_scribe_system_prompt_requires_json_output() -> None:
@@ -154,10 +155,6 @@ def test_scribe_system_prompt_requires_json_output() -> None:
 
 def test_scribe_system_prompt_prohibits_source_edits() -> None:
     assert "Do not propose automatic source edits." in SCRIBE_SYSTEM_PROMPT
-
-
-def test_scribe_system_prompt_instructs_risk_prioritization() -> None:
-    assert "Prioritize higher-risk changed file entries first." in SCRIBE_SYSTEM_PROMPT
 
 
 def test_scribe_system_prompt_instructs_scout_scholar_as_guidance_only() -> None:
@@ -174,10 +171,6 @@ def test_scribe_system_prompt_prefers_fewer_higher_value_findings() -> None:
 
 def test_scribe_system_prompt_instructs_merging_overlapping_observations() -> None:
     assert "Merge overlapping observations into stronger findings." in SCRIBE_SYSTEM_PROMPT
-
-
-def test_scribe_system_prompt_instructs_architectural_memory_usage() -> None:
-    assert "Use architectural_memory when it helps identify recurring hotspots or historical fragility." in SCRIBE_SYSTEM_PROMPT
 
 
 # ── system prompt — change_origin sensitivity ─────────────────────────────────
@@ -208,23 +201,30 @@ def test_scribe_system_prompt_requires_concrete_evidence_for_findings() -> None:
     assert "Raise findings only for concrete, evidence-backed problems." in SCRIBE_SYSTEM_PROMPT
 
 
-def test_scribe_system_prompt_prohibits_hypothetical_callers_and_extensibility() -> None:
+def test_scribe_system_prompt_prohibits_hypothetical_callers_and_hidden_integrations() -> None:
     assert (
-        "Do not raise findings based only on hypothetical downstream callers, unknown integrations, future extensibility, or generic maintainability preferences."
+        "Do not raise findings based on hypothetical downstream callers, hidden integrations, reflection-based usage, unknown external tooling, or generic future maintainability concerns."
         in SCRIBE_SYSTEM_PROMPT
     )
 
 
-def test_scribe_system_prompt_prohibits_breaking_change_without_mismatch() -> None:
+def test_scribe_system_prompt_requires_specific_breaking_change_evidence() -> None:
     assert (
-        "Do not describe something as a breaking change unless the packet shows a specific mismatch, affected caller, or concrete inconsistency."
+        "Do not describe something as a breaking change or api-contract problem unless the packet shows a specific mismatch, broken caller, missing required evidence, or concrete inconsistency."
+        in SCRIBE_SYSTEM_PROMPT
+    )
+
+
+def test_scribe_system_prompt_suppresses_internal_implementation_only_findings() -> None:
+    assert (
+        "Do not treat synchronized refactors, private-helper changes, internal data-access rewrites, lazy exports, intentional serializer differences, or other internal implementation changes as findings unless the packet shows a concrete regression or missing required evidence."
         in SCRIBE_SYSTEM_PROMPT
     )
 
 
 def test_scribe_system_prompt_demotes_architectural_signals() -> None:
     assert (
-        "Architectural importance, dependency centrality, and historical risk are prioritization signals, not proof of a defect."
+        "Architectural importance, dependency centrality, historical context, risk_score, and review_focus_score are prioritization signals, not proof of a defect."
         in SCRIBE_SYSTEM_PROMPT
     )
 
@@ -237,7 +237,7 @@ def test_scribe_system_prompt_prefers_missing_tests_over_weak_findings() -> None
 
 
 def test_scribe_system_prompt_prefers_no_issue_over_speculation() -> None:
-    assert 'Prefer "no strong issue found" over speculative findings.' in SCRIBE_SYSTEM_PROMPT
+    assert 'Prefer "no strong issue found" over a weak or speculative finding.' in SCRIBE_SYSTEM_PROMPT
 
 
 # ── system prompt — severity guidance ────────────────────────────────────────
@@ -590,13 +590,7 @@ def test_build_scribe_prompt_contains_combine_overlapping_rule() -> None:
 def test_build_scribe_prompt_contains_prefer_packet_evidence_rule() -> None:
     prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
-    assert "Prefer evidence from selected changed file entries; use historical memory only when it materially helps." in prompt
-
-
-def test_build_scribe_prompt_contains_scores_not_proof_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
-
-    assert "Pay the most attention to entries with the highest risk_score and review_focus_score, but do not treat those scores as proof of a defect." in prompt
+    assert "Prefer evidence from selected changed file entries; use architectural_memory only when it materially strengthens the evidence." in prompt
 
 
 def test_build_scribe_prompt_contains_high_value_signals_rule() -> None:
@@ -605,37 +599,43 @@ def test_build_scribe_prompt_contains_high_value_signals_rule() -> None:
     assert "Treat signature changes, removed items, file deletion, decorator changes, renames/path changes, parse/analysis notes, and change-origin context as high-value review signals." in prompt
 
 
+def test_build_scribe_prompt_contains_concrete_evidence_required_rule() -> None:
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
+
+    assert "Every finding must cite concrete packet evidence, not only architectural importance or scores." in prompt
+
+
 def test_build_scribe_prompt_contains_no_invented_callers_rule() -> None:
     prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
-    assert "Do not invent downstream callers, unknown integrations, or unsupported failure paths." in prompt
+    assert "Do not invent downstream callers, unknown integrations, unsupported failure paths, or hidden consumers." in prompt
 
 
-def test_build_scribe_prompt_contains_no_breaking_change_without_mismatch_rule() -> None:
+def test_build_scribe_prompt_contains_breaking_change_threshold_rule() -> None:
     prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
-    assert "Do not call something a breaking change without a specific mismatch or affected caller shown in the packet or scholar notes." in prompt
+    assert "Do not emit an api_contract or breaking-change finding without a specific mismatch, broken caller, missing required evidence, or concrete inconsistency shown in the packet." in prompt
 
 
-def test_build_scribe_prompt_contains_no_generic_maintainability_rule() -> None:
+def test_build_scribe_prompt_contains_internal_refactor_suppression_rule() -> None:
     prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
-    assert "Do not emit findings for generic future maintainability or extensibility concerns unless they are directly tied to changed behavior." in prompt
+    assert "Do not emit a finding for synchronized in-repo refactors or internal implementation changes unless the packet shows a concrete regression, dropped required data, or failing test." in prompt
+
+
+def test_build_scribe_prompt_contains_private_helper_suppression_rule() -> None:
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
+
+    assert "Do not emit a finding for private or underscore-prefixed helper changes unless the packet shows a specific broken caller, exported API dependency, or failing test." in prompt
+
+
+def test_build_scribe_prompt_contains_no_design_confirmation_rule() -> None:
+    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
+
+    assert "Do not emit a finding that only asks for confirmation that an intentional deterministic fallback, tie-breaker, or design choice is desired." in prompt
 
 
 def test_build_scribe_prompt_contains_weak_evidence_prefers_missing_tests_rule() -> None:
     prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
 
-    assert "When evidence is weak, prefer missing_tests or architectural_notes over a finding." in prompt
-
-
-def test_build_scribe_prompt_contains_concrete_evidence_required_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
-
-    assert "Every finding must cite concrete packet evidence, not only broad architectural importance." in prompt
-
-
-def test_build_scribe_prompt_contains_counter_evidence_annotation_only_rule() -> None:
-    prompt = build_scribe_prompt(make_packet(), _priority_entries(), _scout(), _scholar())
-
-    assert "Treat impact notes stating annotation-only changes or co-updated dependents/dependencies as counter-evidence that should suppress api_contract findings." in prompt
+    assert "If evidence is weak or incomplete, prefer missing_tests or architectural_notes over a finding." in prompt
