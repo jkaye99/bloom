@@ -7,7 +7,6 @@ import pytest
 
 from bloom.analysis.packet_builder import (
     _all_changes_annotation_only,
-    _is_annotation_only,
     build_review_packet,
 )
 from bloom.models import ChangedFile, SemanticChange
@@ -177,7 +176,7 @@ def test_build_review_packet_builds_impacts_neighbors_and_summary(
     assert app_impact.risk_reasoning == ["risk:bloom/app.py"]
     assert app_impact.review_focus_score == 9
     assert app_impact.review_focus_reasons == ["focus:app"]
-    assert app_impact.notes == ["note:bloom/app.py"]
+    assert app_impact.notes == ["[analysis] note:bloom/app.py"]
 
     factory_impact = packet.impacts[1]
     assert factory_impact.path == "bloom/providers/factory.py"
@@ -187,28 +186,29 @@ def test_build_review_packet_builds_impacts_neighbors_and_summary(
     assert factory_impact.component_score == 3
     assert factory_impact.component_size == 1
     assert factory_impact.component_members == ["bloom/providers/factory.py"]
-    assert "Change origin is staged; this may represent local work in progress." in factory_impact.notes
-    assert "1 dependent(s) also updated in this change set: bloom/app.py." in factory_impact.notes
+    assert "[analysis] note:bloom/providers/factory.py" in factory_impact.notes
+    assert "[context] Change origin is staged; this may represent local work in progress." in factory_impact.notes
+    assert "[context] 1 dependent(s) also updated in this change set: bloom/app.py." in factory_impact.notes
 
     neighbor_paths = [n.path for n in packet.neighbors]
     assert neighbor_paths == [
-        "bloom/cli.py",
-        "bloom/review.py",
-        "bloom/models.py",
-        "bloom/providers/base.py",
-    ]
+    "bloom/review.py",
+    "bloom/cli.py",
+    "bloom/models.py",
+    "bloom/providers/base.py",
+]
 
-    cli_neighbor = packet.neighbors[0]
+    review_neighbor = packet.neighbors[0]
+    assert review_neighbor.path == "bloom/review.py"
+    assert review_neighbor.relation == "same_component"
+    assert review_neighbor.compact_skeleton == "COMPACT:bloom/review.py"
+    assert review_neighbor.notes == ["[analysis] note:bloom/review.py"]
+
+    cli_neighbor = packet.neighbors[1]
     assert cli_neighbor.path == "bloom/cli.py"
     assert cli_neighbor.relation == "dependent"
     assert cli_neighbor.compact_skeleton == "COMPACT:bloom/cli.py"
-    assert cli_neighbor.notes == ["note:bloom/cli.py"]
-
-    review_neighbor = packet.neighbors[1]
-    assert review_neighbor.path == "bloom/review.py"
-    assert review_neighbor.relation == "dependency"
-    assert review_neighbor.compact_skeleton == "COMPACT:bloom/review.py"
-    assert review_neighbor.notes == ["note:bloom/review.py"]
+    assert cli_neighbor.notes == ["[analysis] note:bloom/cli.py"]
 
     assert "2 changed file entries analyzed in mode 'all'." in packet.summary
     assert "Origins: committed=1, staged=1." in packet.summary
@@ -217,6 +217,7 @@ def test_build_review_packet_builds_impacts_neighbors_and_summary(
     assert "2 with analysis notes" in packet.summary
     assert "4 neighboring files included as compact context." in packet.summary
     assert "Highest-focus entries: bloom/app.py [committed] (focus=9), bloom/providers/factory.py [staged] (focus=5)." in packet.summary
+    assert "Highest-risk entries: bloom/app.py [committed] (risk=10), bloom/providers/factory.py [staged] (risk=5)." in packet.summary
 
 
 def test_build_review_packet_falls_back_to_empty_dependency_lists_on_graph_errors(
@@ -350,7 +351,8 @@ def test_build_review_packet_handles_no_changed_files_summary_fields_via_empty_n
         "0 with decorator changes, "
         "0 with analysis notes. "
         "0 neighboring files included as compact context. "
-        "Highest-focus entries: none."
+        "Highest-focus entries: none. "
+        "Highest-risk entries: none."
     )
 
 
@@ -358,16 +360,8 @@ def test_build_review_packet_notes_co_updated_dependents_and_dependencies(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """
-    When a file's dependents and/or dependencies are also in the changed set,
-    the packet notes should explicitly record which ones were co-updated.
-    This gives the LLM concrete counter-evidence against speculative
-    'callers may be broken' findings.
-    """
     import bloom.analysis.packet_builder as packet_builder_module
 
-    # middle.py depends on base.py and is depended on by top.py.
-    # All three are in the changed set.
     changed_files = [
         make_changed(path="base.py", change_origin="committed"),
         make_changed(path="middle.py", change_origin="committed"),
@@ -422,67 +416,17 @@ def test_build_review_packet_notes_co_updated_dependents_and_dependencies(
 
     impacts_by_path = {impact.path: impact for impact in packet.impacts}
 
-    # base.py has middle.py as a dependent — and middle.py is in the changed set
     base_notes = impacts_by_path["base.py"].notes
-    assert any("1 dependent(s) also updated in this change set: middle.py" in n for n in base_notes)
-    assert not any("dependenc" in n for n in base_notes)  # no dependency note — base has none
+    assert any("[context] 1 dependent(s) also updated in this change set: middle.py." in n for n in base_notes)
+    assert not any("dependenc" in n for n in base_notes)
 
-    # middle.py has both base.py (dependency) and top.py (dependent) in the changed set
     middle_notes = impacts_by_path["middle.py"].notes
-    assert any("1 dependent(s) also updated in this change set: top.py" in n for n in middle_notes)
-    assert any("1 dependency also updated in this change set: base.py" in n for n in middle_notes)
+    assert any("[context] 1 dependent(s) also updated in this change set: top.py." in n for n in middle_notes)
+    assert any("[context] 1 dependency also updated in this change set: base.py." in n for n in middle_notes)
 
-    # top.py has middle.py as a dependency — and middle.py is in the changed set
     top_notes = impacts_by_path["top.py"].notes
-    assert any("1 dependency also updated in this change set: middle.py" in n for n in top_notes)
-    assert not any("dependent(s)" in n for n in top_notes)  # no dependent note — top has none
-
-
-# ── _is_annotation_only ───────────────────────────────────────────────────────
-
-def test_is_annotation_only_detects_return_annotation_addition() -> None:
-    change = SemanticChange(
-        kind="signature_changed",
-        item_kind="Function",
-        item_name="safe_skeleton",
-        detail="Signature changed.",
-        old_value="def safe_skeleton(repo_root: Path, rel: str)",
-        new_value="def safe_skeleton(repo_root: Path, rel: str) -> tuple[str | None, str | None, list[str]]",
-    )
-    assert _is_annotation_only(change) is True
-
-
-def test_is_annotation_only_returns_false_for_real_signature_change() -> None:
-    change = SemanticChange(
-        kind="signature_changed",
-        item_kind="Function",
-        item_name="run",
-        detail="Signature changed.",
-        old_value="def run(self)",
-        new_value="def run(self, config: Config)",
-    )
-    assert _is_annotation_only(change) is False
-
-
-def test_is_annotation_only_returns_false_for_non_signature_change() -> None:
-    change = SemanticChange(
-        kind="item_added",
-        item_kind="Function",
-        item_name="new_fn",
-        detail="New Function added.",
-        new_value="def new_fn(): ...",
-    )
-    assert _is_annotation_only(change) is False
-
-
-def test_is_annotation_only_returns_false_when_values_are_none() -> None:
-    change = SemanticChange(
-        kind="signature_changed",
-        item_kind="Function",
-        item_name="fn",
-        detail="Signature changed.",
-    )
-    assert _is_annotation_only(change) is False
+    assert any("[context] 1 dependency also updated in this change set: middle.py." in n for n in top_notes)
+    assert not any("dependent(s)" in n for n in top_notes)
 
 
 def test_all_changes_annotation_only_returns_true_when_all_are_annotations() -> None:
@@ -531,8 +475,6 @@ def test_all_changes_annotation_only_returns_false_when_mixed_with_real_change()
 def test_all_changes_annotation_only_returns_false_for_empty_list() -> None:
     assert _all_changes_annotation_only([]) is False
 
-
-# ── annotation-only note integration ─────────────────────────────────────────
 
 def test_build_review_packet_adds_annotation_only_note_when_all_changes_are_annotations(
     monkeypatch: pytest.MonkeyPatch,
@@ -588,7 +530,7 @@ def test_build_review_packet_adds_annotation_only_note_when_all_changes_are_anno
     )
 
     notes = packet.impacts[0].notes
-    assert "All structural changes are type annotation additions only — no behavioral change." in notes
+    assert "[counter-evidence] All structural changes are type annotation additions only — no behavioral change." in notes
 
 
 def test_build_review_packet_does_not_add_annotation_only_note_for_real_changes(
@@ -652,4 +594,4 @@ def test_build_review_packet_does_not_add_annotation_only_note_for_real_changes(
     )
 
     notes = packet.impacts[0].notes
-    assert not any("annotation" in n for n in notes)
+    assert not any("annotation" in n.lower() for n in notes)

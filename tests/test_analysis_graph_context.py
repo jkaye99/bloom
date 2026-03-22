@@ -93,7 +93,7 @@ def test_component_map_returns_empty_on_ranked_components_exception() -> None:
     assert mapping == {}
 
 
-def test_collect_neighbor_candidates_prefers_first_relation_and_excludes_changed_paths() -> None:
+def test_collect_neighbor_candidates_prefers_stronger_relation_and_excludes_changed_paths() -> None:
     impacts = [
         SimpleNamespace(
             dependencies=["dep1.py", "shared.py", "changed.py"],
@@ -114,7 +114,7 @@ def test_collect_neighbor_candidates_prefers_first_relation_and_excludes_changed
 
     assert relations == {
         "dep1.py": "dependency",
-        "shared.py": "dependency",
+        "shared.py": "same_component",
         "dependent1.py": "dependent",
         "component1.py": "same_component",
         "dep2.py": "dependency",

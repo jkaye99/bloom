@@ -2,24 +2,40 @@ from __future__ import annotations
 
 from bloom.analysis.scoring import (
     _decorator_focus_weight,
-    _is_annotation_only_change,
+    is_annotation_only_change,
     base_structural_facts,
+    is_probable_test_path,
     review_focus_score,
     risk_flags,
     risk_score_and_reasoning,
 )
 from bloom.models import SemanticChange
 
-def test_base_structural_facts_computes_counts_and_role_flags() -> None:
+
+# ── generic path-role detection ───────────────────────────────────────────────
+
+def test_is_probable_test_path_detects_common_patterns() -> None:
+    assert is_probable_test_path("tests/test_api.py") is True
+    assert is_probable_test_path("src/foo/bar_test.py") is True
+    assert is_probable_test_path("pkg/conftest.py") is True
+    assert is_probable_test_path("web/app.spec.ts") is True
+    assert is_probable_test_path("web/app.test.tsx") is True
+    assert is_probable_test_path("src/app/main.py") is False
+
+
+# ── base_structural_facts ─────────────────────────────────────────────────────
+
+def test_base_structural_facts_computes_counts_and_generic_role_flags() -> None:
     facts = base_structural_facts(
-        path="src/runtime_orchestrator/config/main.py",
+        path="src/main.py",
         dependencies=["a", "b", "c", "d", "e"],
         dependents=["x", "y", "z", "w", "q"],
         component_score=6,
         component_size=3,
     )
 
-    assert facts["path"] == "src/runtime_orchestrator/config/main.py"
+    assert facts["path"] == "src/main.py"
+    assert facts["filename"] == "main.py"
     assert facts["dependencies_count"] == 5
     assert facts["dependents_count"] == 5
     assert facts["has_dependents"] is True
@@ -29,9 +45,35 @@ def test_base_structural_facts_computes_counts_and_role_flags() -> None:
     assert facts["component_score"] == 6
     assert facts["component_size"] == 3
     assert facts["high_component_score"] is True
-    assert facts["runtime_orchestrator"] is True
-    assert facts["configuration"] is True
     assert facts["entrypoint"] is True
+    assert facts["configuration"] is False
+    assert facts["package_boundary"] is False
+    assert facts["is_test_file"] is False
+
+
+def test_base_structural_facts_detects_configuration_and_package_boundary() -> None:
+    config_facts = base_structural_facts(
+        path="src/app_config.py",
+        dependencies=[],
+        dependents=[],
+        component_score=1,
+        component_size=1,
+    )
+    boundary_facts = base_structural_facts(
+        path="pkg/__init__.py",
+        dependencies=[],
+        dependents=[],
+        component_score=1,
+        component_size=1,
+    )
+
+    assert config_facts["configuration"] is True
+    assert config_facts["entrypoint"] is False
+    assert config_facts["package_boundary"] is False
+
+    assert boundary_facts["configuration"] is False
+    assert boundary_facts["entrypoint"] is False
+    assert boundary_facts["package_boundary"] is True
 
 
 def test_base_structural_facts_handles_low_signal_file() -> None:
@@ -48,14 +90,17 @@ def test_base_structural_facts_handles_low_signal_file() -> None:
     assert facts["high_fan_out"] is False
     assert facts["cyclic_component"] is False
     assert facts["high_component_score"] is False
-    assert facts["runtime_orchestrator"] is False
-    assert facts["configuration"] is False
     assert facts["entrypoint"] is False
+    assert facts["configuration"] is False
+    assert facts["package_boundary"] is False
+    assert facts["is_test_file"] is False
 
+
+# ── risk_flags ────────────────────────────────────────────────────────────────
 
 def test_risk_flags_collects_expected_flags() -> None:
     facts = base_structural_facts(
-        path="src/runtime_orchestrator/config/main.py",
+        path="src/main.py",
         dependencies=["a", "b", "c", "d", "e"],
         dependents=["x", "y", "z"],
         component_score=7,
@@ -69,9 +114,22 @@ def test_risk_flags_collects_expected_flags() -> None:
     assert "high_fan_out" in flags
     assert "cyclic_component" in flags
     assert "entrypoint" in flags
-    assert "runtime_orchestrator" in flags
-    assert "configuration" in flags
     assert "high_component_score" in flags
+
+
+def test_risk_flags_for_test_file_includes_test_file_and_omits_central_file() -> None:
+    facts = base_structural_facts(
+        path="tests/test_service.py",
+        dependencies=[],
+        dependents=["x", "y", "z"],
+        component_score=7,
+        component_size=1,
+    )
+
+    flags = risk_flags(facts)
+
+    assert "test_file" in flags
+    assert "central_file" not in flags
 
 
 def test_risk_flags_empty_for_low_signal_file() -> None:
@@ -86,21 +144,21 @@ def test_risk_flags_empty_for_low_signal_file() -> None:
     assert risk_flags(facts) == []
 
 
+# ── risk_score_and_reasoning ──────────────────────────────────────────────────
+
 def test_risk_score_and_reasoning_accumulates_expected_reasons_and_flags() -> None:
     score, reasons, flags = risk_score_and_reasoning(
-        path="src/runtime_orchestrator/config/main.py",
+        path="src/main.py",
         dependencies=["a", "b", "c", "d", "e"],
         dependents=["x", "y", "z", "w", "q"],
         component_score=6,
         component_size=3,
     )
 
-    assert score == 10
+    assert score == 6
     assert "has_dependents" in flags
     assert "high_fan_out" in flags
     assert "cyclic_component" in flags
-    assert "runtime_orchestrator" in flags
-    assert "configuration" in flags
     assert "entrypoint" in flags
     assert "high_component_score" in flags
 
@@ -108,9 +166,7 @@ def test_risk_score_and_reasoning_accumulates_expected_reasons_and_flags() -> No
     assert "File is imported by many other files." in reasons
     assert "File is part of a cyclic component of size 3." in reasons
     assert "Architectural component score is 6." in reasons
-    assert "File name suggests runtime/orchestration responsibilities." in reasons
-    assert "File appears to be configuration-related." in reasons
-    assert "File appears to be an entrypoint." in reasons
+    assert "File appears to be an entrypoint or execution boundary." in reasons
     assert "File has high fan-out with 5 dependencies." in reasons
 
 
@@ -128,7 +184,23 @@ def test_risk_score_and_reasoning_for_simple_file_is_zero() -> None:
     assert flags == []
 
 
-def test_review_focus_score_accumulates_semantic_and_architectural_signals() -> None:
+def test_risk_score_and_reasoning_damps_test_files() -> None:
+    score, reasons, flags = risk_score_and_reasoning(
+        path="tests/test_main.py",
+        dependencies=["a", "b", "c", "d", "e"],
+        dependents=["x", "y", "z", "w", "q"],
+        component_score=6,
+        component_size=3,
+    )
+
+    assert "test_file" in flags
+    assert "Test/supporting file; structural centrality is less likely to represent production risk." in reasons
+    assert score < 6
+
+
+# ── review_focus_score ────────────────────────────────────────────────────────
+
+def test_review_focus_score_accumulates_semantic_and_structural_signals() -> None:
     semantic_changes = [
         SemanticChange(kind="signature_changed", item_kind="Function", item_name="run", detail="signature changed"),
         SemanticChange(kind="item_removed", item_kind="Function", item_name="old_fn", detail="removed"),
@@ -139,7 +211,7 @@ def test_review_focus_score_accumulates_semantic_and_architectural_signals() -> 
     patch = "\n".join(["line"] * 82)
 
     score, reasons = review_focus_score(
-        path="src/runtime_orchestrator/config/main.py",
+        path="src/main.py",
         semantic_changes=semantic_changes,
         dependencies=["a", "b", "c"],
         dependents=["x"],
@@ -149,15 +221,13 @@ def test_review_focus_score_accumulates_semantic_and_architectural_signals() -> 
     )
 
     assert score == 10
-
     assert "Signature changed." in reasons
     assert "Structural item removed." in reasons
     assert "New structural item added." in reasons
     assert "File deleted." in reasons
     assert "File has downstream consumers." in reasons
-    assert "File in cyclic architectural component." in reasons
-    assert "Runtime/orchestrator file." in reasons
-    assert "Configuration file." in reasons
+    assert "File is in a cyclic architectural component." in reasons
+    assert "Entrypoint or execution-boundary file." in reasons
     assert "Architecturally central file." in reasons
     assert "Large patch." in reasons
 
@@ -227,6 +297,33 @@ def test_review_focus_score_for_simple_file_with_no_signals_is_zero() -> None:
     assert reasons == []
 
 
+def test_review_focus_score_damps_test_files() -> None:
+    changes = [
+        SemanticChange(
+            kind="signature_changed",
+            item_kind="Function",
+            item_name="test_endpoint",
+            detail="signature changed",
+            old_value="def test_endpoint(): ...",
+            new_value="def test_endpoint(config): ...",
+        )
+    ]
+
+    score, reasons = review_focus_score(
+        path="tests/test_api.py",
+        semantic_changes=changes,
+        dependencies=[],
+        dependents=[],
+        component_score=1,
+        component_size=1,
+        patch=None,
+    )
+
+    assert score == 3
+    assert "Signature changed." in reasons
+    assert "Test/supporting file; source changes usually deserve review first." in reasons
+
+
 # ── _decorator_focus_weight ───────────────────────────────────────────────────
 
 def test_decorator_focus_weight_returns_high_for_auth_decorator() -> None:
@@ -293,7 +390,6 @@ def test_decorator_focus_weight_returns_default_for_empty_values() -> None:
 
 
 def test_decorator_focus_weight_uses_highest_tier_across_combined_decorators() -> None:
-    # old has a behavioral decorator, new has a sensitive one — should hit high tier
     weight, reason = _decorator_focus_weight(("@cached(ttl=30)",), ("@login_required",))
 
     assert weight == 4
@@ -378,7 +474,7 @@ def test_review_focus_score_unknown_decorator_changed_scores_two() -> None:
     assert "Decorator semantics changed." in reasons
 
 
-def test_review_focus_score_path_changed_scores_one() -> None:
+def test_review_focus_score_path_changed_scores_two() -> None:
     changes = [
         SemanticChange(
             kind="path_changed",
@@ -398,11 +494,11 @@ def test_review_focus_score_path_changed_scores_one() -> None:
         patch=None,
     )
 
-    assert score == 1
+    assert score == 2
     assert "File path changed." in reasons
 
 
-# ── _is_annotation_only_change ────────────────────────────────────────────────
+# ── is_annotation_only_change ────────────────────────────────────────────────
 
 def test_is_annotation_only_change_detects_return_annotation_addition() -> None:
     change = SemanticChange(
@@ -413,7 +509,19 @@ def test_is_annotation_only_change_detects_return_annotation_addition() -> None:
         old_value="def safe_skeleton(repo_root: Path, rel: str)",
         new_value="def safe_skeleton(repo_root: Path, rel: str) -> tuple[str | None, str | None, list[str]]",
     )
-    assert _is_annotation_only_change(change) is True
+    assert is_annotation_only_change(change) is True
+
+
+def test_is_annotation_only_change_detects_parameter_annotation_only_change() -> None:
+    change = SemanticChange(
+        kind="signature_changed",
+        item_kind="Function",
+        item_name="run",
+        detail="Signature changed.",
+        old_value="def run(config, retries=3)",
+        new_value="def run(config: Config, retries: int = 3)",
+    )
+    assert is_annotation_only_change(change) is True
 
 
 def test_is_annotation_only_change_returns_false_for_parameter_change() -> None:
@@ -425,7 +533,7 @@ def test_is_annotation_only_change_returns_false_for_parameter_change() -> None:
         old_value="def run(self)",
         new_value="def run(self, config: Config)",
     )
-    assert _is_annotation_only_change(change) is False
+    assert is_annotation_only_change(change) is False
 
 
 def test_is_annotation_only_change_returns_false_for_non_signature_kind() -> None:
@@ -436,7 +544,7 @@ def test_is_annotation_only_change_returns_false_for_non_signature_kind() -> Non
         detail="New Function added.",
         new_value="def new_fn(): ...",
     )
-    assert _is_annotation_only_change(change) is False
+    assert is_annotation_only_change(change) is False
 
 
 def test_is_annotation_only_change_returns_false_when_values_are_none() -> None:
@@ -446,7 +554,7 @@ def test_is_annotation_only_change_returns_false_when_values_are_none() -> None:
         item_name="fn",
         detail="Signature changed.",
     )
-    assert _is_annotation_only_change(change) is False
+    assert is_annotation_only_change(change) is False
 
 
 # ── annotation-only scoring integration ───────────────────────────────────────
@@ -464,7 +572,7 @@ def test_review_focus_score_annotation_only_signature_change_scores_one() -> Non
     ]
 
     score, reasons = review_focus_score(
-        path="bloom/skeletons.py",
+        path="src/skeletons.py",
         semantic_changes=changes,
         dependencies=[],
         dependents=[],
@@ -474,7 +582,7 @@ def test_review_focus_score_annotation_only_signature_change_scores_one() -> Non
     )
 
     assert score == 1
-    assert "Return annotation added (type hint only, no behavioral change)." in reasons
+    assert "Annotation-only signature change." in reasons
     assert "Signature changed." not in reasons
 
 
@@ -491,7 +599,7 @@ def test_review_focus_score_real_signature_change_still_scores_four() -> None:
     ]
 
     score, reasons = review_focus_score(
-        path="bloom/app.py",
+        path="src/app.py",
         semantic_changes=changes,
         dependencies=[],
         dependents=[],
@@ -502,4 +610,4 @@ def test_review_focus_score_real_signature_change_still_scores_four() -> None:
 
     assert score == 4
     assert "Signature changed." in reasons
-    assert "Return annotation added" not in reasons
+    assert "Annotation-only signature change." not in reasons

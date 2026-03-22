@@ -9,6 +9,13 @@ if TYPE_CHECKING:
     from lorekeeper import PySkeleton
 
 
+_STATUS_NOTES = {
+    "Unsupported": "Unsupported skeleton",
+    "ParseFailed": "Skeleton parse failed",
+    "NoItems": "No structural items found",
+}
+
+
 def read_file(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
@@ -24,26 +31,20 @@ def status_notes_for_skeleton(skel: PySkeleton | None) -> list[str]:
 
     if status_str is None or status_str == "Skeletonized":
         return []
-    if status_str == "Unsupported":
-        return ["Unsupported skeleton"]
-    if status_str == "ParseFailed":
-        return ["Skeleton parse failed"]
-    if status_str == "NoItems":
-        return ["No structural items found"]
+
+    note = _STATUS_NOTES.get(status_str)
+    if note is not None:
+        return [note]
 
     return [f"Skeleton status: {status_str}"]
 
 
 def safe_skeleton_from_content(path: str, content: str | None) -> PySkeleton | None:
-    """Skeletonize source content, returning the PySkeleton regardless of outcome.
+    """Skeletonize source content safely.
 
-    Unlike safe_skeleton, this function always returns a PySkeleton when content
-    is provided — callers must inspect skel.is_skeletonized to determine whether
-    structural items were extracted. A non-skeletonized skeleton (e.g. status
-    ParseFailed or Unsupported) still has an empty items list and valid status
-    metadata.
-
-    Returns None only when content is None or lorekeeper raises an exception.
+    Returns:
+    - PySkeleton when lorekeeper returns one
+    - None when content is None or lorekeeper raises
     """
     if content is None:
         return None
@@ -61,14 +62,17 @@ def safe_skeleton(repo_root: Path, rel: str) -> tuple[str | None, str | None, li
 
     try:
         content = read_file(full)
-        skel = lorekeeper.skeletonize(str(full), content)
+    except Exception as exc:
+        return None, None, [f"File read failed: {exc}"]
 
-        if skel.is_skeletonized:
-            return skel.to_prompt_string(), skel.to_compact_string(), []
+    skel = safe_skeleton_from_content(str(full), content)
+    if skel is None:
+        return None, None, ["Skeletonization failed"]
 
-        return None, None, status_notes_for_skeleton(skel)
-    except Exception as e:
-        return None, None, [str(e)]
+    if skel.is_skeletonized:
+        return skel.to_prompt_string(), skel.to_compact_string(), []
+
+    return None, None, status_notes_for_skeleton(skel)
 
 
 def item_map(skel: PySkeleton | None) -> dict[tuple[str, str], str]:

@@ -246,7 +246,7 @@ def test_safe_skeleton_returns_exception_message_on_error(
 
     assert prompt is None
     assert compact is None
-    assert notes == ["skeleton failed"]
+    assert notes == ["Skeletonization failed"]
 
 
 def test_item_map_returns_empty_dict_for_none() -> None:

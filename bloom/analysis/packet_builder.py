@@ -12,40 +12,58 @@ from .graph_context import (
     list_project_files,
     score_neighbor,
 )
-from .scoring import review_focus_score, risk_score_and_reasoning
+from .scoring import (
+    is_annotation_only_change,
+    review_focus_score,
+    risk_score_and_reasoning,
+)
 from .semantic_diff import semantic_changes
 from .skeletons import safe_skeleton
 
 
-def _is_annotation_only(change: SemanticChange) -> bool:
-    """Return True if a signature_changed entry appears to be a return-annotation
-    addition only.
-
-    This is intentionally conservative. It only catches cases where the old and
-    new signatures become identical after stripping everything from '->' onward.
-    Parameter annotation additions are not detected here.
-    """
-    if change.kind != "signature_changed":
-        return False
-
-    old = change.old_value
-    new = change.new_value
-    if not isinstance(old, str) or not isinstance(new, str):
-        return False
-
-    return old.split("->")[0].rstrip() == new.split("->")[0].rstrip()
-
-
 def _all_changes_annotation_only(changes: list[SemanticChange]) -> bool:
-    """Return True if every semantic change for a file is an annotation-only
-    signature change.
-
-    This is meant to suppress false-positive "breaking signature change" style
-    reasoning when the file has no apparent behavioral change.
-    """
+    """Return True if every semantic change for a file is annotation-only."""
     if not changes:
         return False
-    return all(_is_annotation_only(change) for change in changes)
+    return all(is_annotation_only_change(change) for change in changes)
+
+
+def _prefix_notes(kind: str, notes: list[str]) -> list[str]:
+    return [f"[{kind}] {note}" for note in notes]
+
+
+def _top_focus_summary(impacts: list[FileImpact]) -> str:
+    impacts_sorted = sorted(
+        impacts,
+        key=lambda impact: (
+            -impact.review_focus_score,
+            -impact.risk_score,
+            impact.path,
+            impact.change_origin,
+        ),
+    )
+
+    return ", ".join(
+        f"{impact.path} [{impact.change_origin}] (focus={impact.review_focus_score})"
+        for impact in impacts_sorted[:3]
+    ) or "none"
+
+
+def _top_risk_summary(impacts: list[FileImpact]) -> str:
+    impacts_sorted = sorted(
+        impacts,
+        key=lambda impact: (
+            -impact.risk_score,
+            -impact.review_focus_score,
+            impact.path,
+            impact.change_origin,
+        ),
+    )
+
+    return ", ".join(
+        f"{impact.path} [{impact.change_origin}] (risk={impact.risk_score})"
+        for impact in impacts_sorted[:3]
+    ) or "none"
 
 
 def build_review_packet(
@@ -59,14 +77,19 @@ def build_review_packet(
 ) -> ReviewPacket:
     files = list_project_files(repo_root)
     graph = build_dependency_graph(repo_root, files)
-    comps = {member: component for component in graph.ranked_components(200) for member in component.members}
+    comps = {
+        member: component
+        for component in graph.ranked_components(200)
+        for member in component.members
+    }
 
     changed_paths_set = {cf.path for cf in changed_files}
     impacts: list[FileImpact] = []
 
     for cf in changed_files:
         path = cf.path
-        skeleton, compact, notes = safe_skeleton(repo_root, path)
+        skeleton, compact, skeleton_notes = safe_skeleton(repo_root, path)
+        notes = _prefix_notes("analysis", skeleton_notes)
 
         try:
             deps = list(graph.dependencies_of(path))
@@ -105,21 +128,25 @@ def build_review_packet(
 
         if cf.change_origin != "committed":
             notes.append(
-                f"Change origin is {cf.change_origin}; this may represent local work in progress."
+                f"[context] Change origin is {cf.change_origin}; this may represent local work in progress."
             )
 
-        updated_dependents = sorted(dependent for dependent in dependents if dependent in changed_paths_set)
+        updated_dependents = sorted(
+            dependent for dependent in dependents if dependent in changed_paths_set
+        )
         if updated_dependents:
             notes.append(
-                f"{len(updated_dependents)} dependent(s) also updated in this change set: "
+                f"[context] {len(updated_dependents)} dependent(s) also updated in this change set: "
                 + ", ".join(updated_dependents)
                 + "."
             )
 
-        updated_dependencies = sorted(dependency for dependency in deps if dependency in changed_paths_set)
+        updated_dependencies = sorted(
+            dependency for dependency in deps if dependency in changed_paths_set
+        )
         if updated_dependencies:
             notes.append(
-                f"{len(updated_dependencies)} dependenc"
+                f"[context] {len(updated_dependencies)} dependenc"
                 + ("y" if len(updated_dependencies) == 1 else "ies")
                 + " also updated in this change set: "
                 + ", ".join(updated_dependencies)
@@ -128,7 +155,7 @@ def build_review_packet(
 
         if _all_changes_annotation_only(changes):
             notes.append(
-                "All structural changes are type annotation additions only — no behavioral change."
+                "[counter-evidence] All structural changes are type annotation additions only — no behavioral change."
             )
 
         impacts.append(
@@ -198,7 +225,7 @@ def build_review_packet(
     scored_neighbors.sort(key=lambda x: x[0])
 
     for _, path, relation, risk_score, risk_reasoning, risk_flags, comp_score in scored_neighbors[:MAX_NEIGHBORS]:
-        _full, compact, notes = safe_skeleton(repo_root, path)
+        _full, compact, raw_notes = safe_skeleton(repo_root, path)
         neighbors.append(
             NeighborContext(
                 path=path,
@@ -208,7 +235,7 @@ def build_review_packet(
                 risk_flags=risk_flags,
                 risk_score=risk_score,
                 risk_reasoning=risk_reasoning,
-                notes=notes,
+                notes=_prefix_notes("analysis", raw_notes),
             )
         )
 
@@ -218,16 +245,6 @@ def build_review_packet(
 
     origin_summary = ", ".join(
         f"{origin}={count}" for origin, count in sorted(origin_counts.items())
-    ) or "none"
-
-    impacts_sorted = sorted(
-        impacts,
-        key=lambda impact: (-impact.review_focus_score, -impact.risk_score, impact.path, impact.change_origin),
-    )
-
-    top_focus = ", ".join(
-        f"{impact.path} [{impact.change_origin}] (focus={impact.review_focus_score})"
-        for impact in impacts_sorted[:3]
     ) or "none"
 
     files_with_semantic_changes = sum(1 for impact in impacts if impact.semantic_changes)
@@ -248,7 +265,8 @@ def build_review_packet(
         f"{files_with_decorator_changes} with decorator changes, "
         f"{files_with_notes} with analysis notes. "
         f"{len(neighbors)} neighboring files included as compact context. "
-        f"Highest-focus entries: {top_focus}."
+        f"Highest-focus entries: {_top_focus_summary(impacts)}. "
+        f"Highest-risk entries: {_top_risk_summary(impacts)}."
     )
 
     return ReviewPacket(

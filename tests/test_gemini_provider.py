@@ -1,19 +1,21 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from bloom.providers.errors import ProviderResponseError
 from bloom.providers.gemini import GeminiProvider
 
 
-class FakeGenerateContentConfig:
+class _FakeConfig:
     def __init__(self, *, system_instruction: str) -> None:
         self.system_instruction = system_instruction
 
 
-class FakeModelsAPI:
+class _FakeTypes:
+    GenerateContentConfig = _FakeConfig
+
+
+class _FakeModels:
     def __init__(self, responses: list[object]) -> None:
         self._responses = list(responses)
         self.calls: list[dict[str, object]] = []
@@ -29,137 +31,180 @@ class FakeModelsAPI:
         return self._responses.pop(0)
 
 
-class FakeClient:
+class _FakeClient:
     def __init__(self, responses: list[object]) -> None:
-        self.models = FakeModelsAPI(responses)
+        self.models = _FakeModels(responses)
 
 
-def make_provider(monkeypatch: pytest.MonkeyPatch, responses: list[object]) -> GeminiProvider:
+class _FakeResponse:
+    def __init__(self, text):
+        self.text = text
+
+
+def _make_provider(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    model: str = "gemini-3.1-flash-lite-preview",
+    responses: list[object],
+) -> GeminiProvider:
+    provider = GeminiProvider.__new__(GeminiProvider)
+    provider.model = model
+    provider.client = _FakeClient(responses)
+
+    # Patch the module-level `genai` object used by GeminiProvider.generate_text().
     import bloom.providers.gemini as gemini_module
 
-    monkeypatch.setattr(gemini_module.genai.types, "GenerateContentConfig", FakeGenerateContentConfig)
+    monkeypatch.setattr(gemini_module, "genai", type("FakeGenAI", (), {"types": _FakeTypes})())
 
-    provider = GeminiProvider(model="gemini-test-model")
-    provider.client = FakeClient(responses)
     return provider
 
 
 def test_provider_name_and_model_name(monkeypatch: pytest.MonkeyPatch) -> None:
-    provider = make_provider(monkeypatch, responses=[])
+    provider = _make_provider(
+        monkeypatch,
+        model="gemini-2.5-flash",
+        responses=[],
+    )
 
     assert provider.provider_name == "gemini"
-    assert provider.model_name == "gemini-test-model"
+    assert provider.model_name == "gemini-2.5-flash"
 
 
 def test_generate_text_returns_stripped_response_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    provider = make_provider(
+    provider = _make_provider(
         monkeypatch,
-        responses=[SimpleNamespace(text="  hello world  \n")],
+        responses=[_FakeResponse("  hello world  ")],
     )
 
-    text = provider.generate_text(
-        system_prompt="SYSTEM",
-        user_prompt="USER",
+    result = provider.generate_text(
+        system_prompt="system prompt",
+        user_prompt="user prompt",
     )
 
-    assert text == "hello world"
+    assert result == "hello world"
+    assert len(provider.client.models.calls) == 1
 
-    calls = provider.client.models.calls
-    assert len(calls) == 1
-    assert calls[0]["model"] == "gemini-test-model"
-    assert calls[0]["contents"] == "USER"
-    assert isinstance(calls[0]["config"], FakeGenerateContentConfig)
-    assert calls[0]["config"].system_instruction == "SYSTEM"
+    call = provider.client.models.calls[0]
+    assert call["model"] == "gemini-3.1-flash-lite-preview"
+    assert call["contents"] == "user prompt"
+    assert call["config"].system_instruction == "system prompt"
 
 
 def test_generate_text_raises_on_empty_response(monkeypatch: pytest.MonkeyPatch) -> None:
-    provider = make_provider(
+    provider = _make_provider(
         monkeypatch,
-        responses=[SimpleNamespace(text="")],
+        responses=[_FakeResponse("")],
     )
 
-    with pytest.raises(ProviderResponseError) as exc_info:
+    with pytest.raises(ProviderResponseError, match="empty response"):
         provider.generate_text(
-            system_prompt="SYSTEM",
-            user_prompt="USER",
+            system_prompt="system prompt",
+            user_prompt="user prompt",
         )
-
-    assert str(exc_info.value) == "Gemini returned an empty response."
 
 
 def test_generate_text_raises_when_response_has_no_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    provider = make_provider(
+    class _NoTextResponse:
+        pass
+
+    provider = _make_provider(
         monkeypatch,
-        responses=[SimpleNamespace()],
+        responses=[_NoTextResponse()],
     )
 
-    with pytest.raises(ProviderResponseError) as exc_info:
+    with pytest.raises(ProviderResponseError, match="empty response"):
         provider.generate_text(
-            system_prompt="SYSTEM",
-            user_prompt="USER",
+            system_prompt="system prompt",
+            user_prompt="user prompt",
         )
 
-    assert str(exc_info.value) == "Gemini returned an empty response."
 
-
-def test_generate_json_returns_direct_json_when_parse_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
-    provider = make_provider(
+def test_generate_json_returns_direct_json_when_parse_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = _make_provider(
         monkeypatch,
-        responses=[SimpleNamespace(text='{"summary": "ok"}')],
+        responses=[_FakeResponse('{"ok": true, "value": 3}')],
     )
 
     result = provider.generate_json(
-        system_prompt="SYSTEM",
-        user_prompt="USER",
+        system_prompt="system prompt",
+        user_prompt="user prompt",
     )
 
-    assert result == {"summary": "ok"}
-
-    calls = provider.client.models.calls
-    assert len(calls) == 1
-    assert calls[0]["contents"] == "USER"
+    assert result == {"ok": True, "value": 3}
+    assert len(provider.client.models.calls) == 1
 
 
-def test_generate_json_uses_repair_prompt_when_first_parse_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    provider = make_provider(
+def test_generate_json_uses_repair_prompt_when_first_parse_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = _make_provider(
         monkeypatch,
         responses=[
-            SimpleNamespace(text="not valid json"),
-            SimpleNamespace(text='{"summary": "repaired"}'),
+            _FakeResponse("not json"),
+            _FakeResponse('{"fixed": true}'),
         ],
     )
 
     result = provider.generate_json(
-        system_prompt="SYSTEM",
-        user_prompt="USER",
+        system_prompt="system prompt",
+        user_prompt="user prompt",
     )
 
-    assert result == {"summary": "repaired"}
+    assert result == {"fixed": True}
+    assert len(provider.client.models.calls) == 2
 
-    calls = provider.client.models.calls
-    assert len(calls) == 2
+    first_call = provider.client.models.calls[0]
+    second_call = provider.client.models.calls[1]
 
-    assert calls[0]["contents"] == "USER"
-    assert calls[1]["contents"].startswith("Reformat your previous response into valid JSON only.")
-    assert "Previous response:\nnot valid json" in calls[1]["contents"]
+    assert first_call["contents"] == "user prompt"
+    assert second_call["config"].system_instruction == "system prompt"
+    assert "Reformat your previous response into valid JSON only." in second_call["contents"]
+    assert "Previous response:\nnot json" in second_call["contents"]
 
 
 def test_generate_json_truncates_repair_prompt_previous_response_to_4000_chars(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    long_text = "x" * 5000
+    long_bad_response = "x" * 5000
 
-    provider = make_provider(
+    provider = _make_provider(
         monkeypatch,
         responses=[
-            SimpleNamespace(text=long_text),
-            SimpleNamespace(text='{"summary": "repaired"}'),
+            _FakeResponse(long_bad_response),
+            _FakeResponse('{"fixed": true}'),
         ],
     )
 
-    provider.generate_json(
-        system_prompt="SYSTEM",
-        user_prompt="USER",
+    result = provider.generate_json(
+        system_prompt="system prompt",
+        user_prompt="user prompt",
     )
 
-   
+    assert result == {"fixed": True}
+    assert len(provider.client.models.calls) == 2
+
+    repair_prompt = provider.client.models.calls[1]["contents"]
+
+    assert "Previous response:\n" in repair_prompt
+    assert ("x" * 4000) in repair_prompt
+    assert ("x" * 4001) not in repair_prompt
+
+
+def test_generate_json_raises_when_repair_also_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = _make_provider(
+        monkeypatch,
+        responses=[
+            _FakeResponse("not json"),
+            _FakeResponse("still not json"),
+        ],
+    )
+
+    with pytest.raises(ProviderResponseError, match="Failed to parse Gemini JSON response after retry"):
+        provider.generate_json(
+            system_prompt="system prompt",
+            user_prompt="user prompt",
+        )
