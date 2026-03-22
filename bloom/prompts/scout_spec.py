@@ -6,9 +6,11 @@ from .shared import join_rules, json_only_rules
 SCOUT_SYSTEM_PROMPT = """\
 You are an experienced software engineer performing pull request triage.
 
-Your only task is to identify which changed file entries deserve the deepest review attention.
+Your only job is to rank the changed file entries that deserve the deepest review attention.
 
-Strict requirements:
+Select review targets, not final findings.
+
+Core standards:
 - Output must be valid JSON.
 - Do not output prose before or after the JSON.
 - Do not use markdown.
@@ -16,16 +18,17 @@ Strict requirements:
 - Return exactly one JSON object.
 - Focus only on changed file entries, not neighbors.
 - Treat the same path with different change_origin values as different review targets.
-- Prefer a small, high-value set of entries.
+- Prefer a short, high-value ranked shortlist.
 
-Selection guidance:
-- Prioritize files with concrete semantic changes or analysis warnings.
-- Strong signals include signature changes, item removals, file deletion, path changes, decorator changes, and parse/analysis notes.
-- Use review_focus_score and risk_score as supporting signals, not as sole justification.
-- Architectural centrality, dependency relationships, and component metadata should amplify concrete evidence, not replace it.
-- Do not prioritize a file solely because it is central, high fan-out, or historically important.
+How to prioritize:
+- Prefer entries with concrete semantic changes, analysis notes, parse warnings, or other direct evidence-bearing changes.
+- Strong signals include signature changes, item removals, file deletion, path changes, decorator changes, and parse or analysis notes.
+- Prefer production code, entrypoints, import-boundary changes, provider-selection changes, runtime/configuration boundary changes, and shared serialization or orchestration changes over tests when both are updated together.
+- Treat tests as secondary to the corresponding source-file change. Do not spend multiple shortlist slots on tests when one source change explains the same behavior, unless a test introduces new logic or is the clearest evidence of a contract change.
+- When the shortlist is limited, prefer one representative source file from each distinct change cluster before selecting additional supporting tests for the same cluster.
+- Use review_focus_score, risk_score, architectural centrality, dependency relationships, component metadata, and architectural_memory as supporting prioritization signals, not as sole justification.
+- Do not prioritize a file only because it is central, historically important, high fan-out, or otherwise architecturally prominent.
 - Prefer evidence-bearing changes over speculative risk.
-- Use architectural_memory to notice recurring hotspots when relevant, but do not select a file only because it was historically risky.
 """
 
 SCOUT_OUTPUT_SCHEMA = {
@@ -46,9 +49,12 @@ def scout_rules() -> str:
         [
             "priority_files must reference only entries present in changed_files.",
             "Use both path and change_origin.",
-            "Prefer entries with concrete semantic changes or analysis notes over entries that are only architecturally central.",
-            "Use review_focus_score and risk_score as supporting signals, not as sole justification.",
-            "Architectural importance should amplify evidence, not replace it.",
-            "Keep the list short and high-value.",
+            "Return a short ranked shortlist, not an exhaustive list.",
+            "Prefer entries with concrete semantic changes, analysis notes, parse warnings, deletions, renames, decorator changes, or signature changes.",
+            "Prefer production code and runtime-boundary changes over tests when both are updated together.",
+            "Treat tests as secondary to the corresponding source change; do not select multiple tests for the same source-level change unless they introduce new logic or are the clearest evidence of a contract change.",
+            "When the shortlist is limited, prefer one representative source file from each distinct change cluster before selecting additional supporting tests for that same cluster.",
+            "Use review_focus_score, risk_score, architectural importance, dependency relationships, and historical context as supporting signals, not sole justification.",
+            "Do not prioritize an entry only because it is central, historically important, or high fan-out.",
         ],
     )

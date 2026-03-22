@@ -102,6 +102,7 @@ def _extract_payload(packet: ReviewPacket, priorities: list[tuple[str, str]]) ->
 def test_scholar_system_prompt_describes_role() -> None:
     assert "deep technical reasoning" in SCHOLAR_SYSTEM_PROMPT
     assert "review packet" in SCHOLAR_SYSTEM_PROMPT
+    assert "Work from evidence, not suspicion." in SCHOLAR_SYSTEM_PROMPT
 
 
 def test_scholar_system_prompt_requires_json_output() -> None:
@@ -113,88 +114,73 @@ def test_scholar_system_prompt_requires_json_output() -> None:
 
 
 def test_scholar_system_prompt_specifies_focus_areas() -> None:
-    assert "correctness risks" in SCHOLAR_SYSTEM_PROMPT
-    assert "API changes" in SCHOLAR_SYSTEM_PROMPT
-    assert "runtime/configuration implications" in SCHOLAR_SYSTEM_PROMPT
-    assert "ripple effects" in SCHOLAR_SYSTEM_PROMPT
+    assert "concrete correctness risks" in SCHOLAR_SYSTEM_PROMPT
+    assert "concrete API or contract mismatches" in SCHOLAR_SYSTEM_PROMPT
+    assert "runtime or configuration implications" in SCHOLAR_SYSTEM_PROMPT
+    assert "likely ripple effects" in SCHOLAR_SYSTEM_PROMPT
 
 
-def test_scholar_system_prompt_instructs_semantic_changes_usage() -> None:
-    assert "Use semantic_changes heavily." in SCHOLAR_SYSTEM_PROMPT
+def test_scholar_system_prompt_instructs_primary_evidence_usage() -> None:
+    assert "Use semantic_changes, notes, and patch text as primary evidence." in SCHOLAR_SYSTEM_PROMPT
 
 
 def test_scholar_system_prompt_instructs_neighbor_usage() -> None:
-    assert "Use neighbors only for architectural context." in SCHOLAR_SYSTEM_PROMPT
+    assert "Use neighbors only for immediate architectural context." in SCHOLAR_SYSTEM_PROMPT
 
 
 def test_scholar_system_prompt_prohibits_premature_findings() -> None:
-    assert "Do not output final user-facing review findings yet." in SCHOLAR_SYSTEM_PROMPT
+    assert "Do not write the final user-facing review yet." in SCHOLAR_SYSTEM_PROMPT
 
 
 def test_scholar_system_prompt_instructs_change_origin_differentiation() -> None:
     assert "Treat the same path with different change_origin values as different review targets." in SCHOLAR_SYSTEM_PROMPT
 
 
-def test_scholar_system_prompt_contains_evidence_standards_header() -> None:
-    assert "Evidence standards for observed_risks:" in SCHOLAR_SYSTEM_PROMPT
+def test_scholar_system_prompt_requires_concrete_supporting_evidence() -> None:
+    assert "Report a risk only when the packet shows concrete supporting evidence." in SCHOLAR_SYSTEM_PROMPT
+    assert "Do not infer risks from general patterns, style preferences, or hypothetical hidden integrations." in SCHOLAR_SYSTEM_PROMPT
 
 
-def test_scholar_system_prompt_requires_observable_evidence() -> None:
-    assert (
-        "A risk is only valid if it is directly observable in the patch, semantic_changes, notes, or immediate architectural context"
-        in SCHOLAR_SYSTEM_PROMPT
-    )
-    assert "not inferred from general patterns" in SCHOLAR_SYSTEM_PROMPT
+def test_scholar_system_prompt_prefers_followups_when_uncertain() -> None:
+    assert "Prefer a cautious observation or suggested_followup when evidence is incomplete." in SCHOLAR_SYSTEM_PROMPT
 
 
-def test_scholar_system_prompt_prohibits_annotation_as_breaking_change() -> None:
-    assert "Adding type annotations or optional fields with defaults is NOT a breaking change" in SCHOLAR_SYSTEM_PROMPT
+def test_scholar_system_prompt_prefers_no_issue_over_weak_claims() -> None:
+    assert 'Prefer "no clear issue found" over a weak or generic risk claim.' in SCHOLAR_SYSTEM_PROMPT
+
+
+def test_scholar_system_prompt_suppresses_synchronized_refactor_risks() -> None:
+    assert "Do not treat synchronized refactors as defects by default." in SCHOLAR_SYSTEM_PROMPT
+
+
+def test_scholar_system_prompt_requires_specific_breaking_change_evidence() -> None:
+    assert "Do not claim a breaking-change or api-contract risk unless the packet shows a specific mismatch, broken caller, or concrete inconsistency." in SCHOLAR_SYSTEM_PROMPT
 
 
 def test_scholar_system_prompt_limits_co_updated_caller_risks() -> None:
-    assert (
-        "If the packet shows that a caller was also changed alongside a callee, do not flag the caller as potentially broken"
-        in SCHOLAR_SYSTEM_PROMPT
-    )
+    assert "If the packet shows a caller and callee were updated together, do not claim the caller is broken unless a mismatch is still visible." in SCHOLAR_SYSTEM_PROMPT
 
 
-def test_scholar_system_prompt_prohibits_hardcoded_value_risks() -> None:
-    assert (
-        "Do not raise risks about hardcoded values, configuration externalization, or maintainability patterns"
-        in SCHOLAR_SYSTEM_PROMPT
-    )
+def test_scholar_system_prompt_suppresses_private_helper_refactor_risks() -> None:
+    assert "Do not treat removal or renaming of a private or underscore-prefixed helper as risky unless the packet shows a concrete broken caller, exported API dependency, or failing test." in SCHOLAR_SYSTEM_PROMPT
 
 
-def test_scholar_system_prompt_requires_evidence_for_speculative_language() -> None:
-    assert (
-        "Risks phrased as \"could\", \"may\", or \"might\" must cite specific evidence from the packet"
-        in SCHOLAR_SYSTEM_PROMPT
-    )
+def test_scholar_system_prompt_suppresses_internal_refactor_risks() -> None:
+    assert "Do not treat a refactor from one internal data-access pattern to another as risky unless the packet shows dropped required data, a key mismatch, or another concrete behavioral regression." in SCHOLAR_SYSTEM_PROMPT
 
 
-def test_scholar_system_prompt_demotes_architectural_scores() -> None:
-    assert (
-        "Architectural centrality, dependency relationships, risk_score, and review_focus_score are prioritization signals, not proof of a defect."
-        in SCHOLAR_SYSTEM_PROMPT
-    )
+def test_scholar_system_prompt_prohibits_annotation_as_breaking_change() -> None:
+    assert "Adding type annotations or optional fields with defaults is not, by itself, a breaking change." in SCHOLAR_SYSTEM_PROMPT
 
 
-def test_scholar_system_prompt_demotes_neighbor_evidence() -> None:
-    assert (
-        "Neighbors are for immediate architectural context only; they do not by themselves prove that the changed file is wrong."
-        in SCHOLAR_SYSTEM_PROMPT
-    )
+def test_scholar_system_prompt_allows_different_prompt_stage_payload_shapes() -> None:
+    assert "Different payload shapes for different prompt stages are not, by themselves, a defect unless required evidence is missing for this stage." in SCHOLAR_SYSTEM_PROMPT
 
 
-def test_scholar_system_prompt_prefers_followups_over_weak_risks() -> None:
-    assert (
-        "If evidence is weak or incomplete, prefer a cautious observation or suggested_followup over a strong risk claim."
-        in SCHOLAR_SYSTEM_PROMPT
-    )
-
-
-def test_scholar_system_prompt_prefers_no_issue_over_speculation() -> None:
-    assert "Prefer \"no clear issue found\" over generic or speculative concerns." in SCHOLAR_SYSTEM_PROMPT
+def test_scholar_system_prompt_contains_writing_expectations() -> None:
+    assert "Keep observations precise and technical." in SCHOLAR_SYSTEM_PROMPT
+    assert "Keep observed_risks concrete and evidence-backed." in SCHOLAR_SYSTEM_PROMPT
+    assert "Use suggested_followups for uncertainty, validation ideas, or things worth checking next." in SCHOLAR_SYSTEM_PROMPT
 
 
 # ── output schema ─────────────────────────────────────────────────────────────
@@ -572,11 +558,11 @@ def test_build_scholar_prompt_contains_path_and_origin_rule() -> None:
     assert "Use both path and change_origin." in prompt
 
 
-def test_build_scholar_prompt_contains_architectural_memory_rule() -> None:
+def test_build_scholar_prompt_contains_primary_evidence_sources_rule() -> None:
     packet = make_packet()
     prompt = build_scholar_prompt(packet, [("bloom/app.py", "committed")])
 
-    assert "Use architectural_memory where it provides useful historical context." in prompt
+    assert "Use semantic_changes, notes, and patch text as primary evidence." in prompt
 
 
 def test_build_scholar_prompt_contains_neighbor_context_only_rule() -> None:
@@ -586,59 +572,60 @@ def test_build_scholar_prompt_contains_neighbor_context_only_rule() -> None:
     assert "Use neighbors only for immediate architectural context, not as proof of a defect." in prompt
 
 
-def test_build_scholar_prompt_contains_primary_evidence_sources_rule() -> None:
+def test_build_scholar_prompt_contains_architectural_memory_rule() -> None:
     packet = make_packet()
     prompt = build_scholar_prompt(packet, [("bloom/app.py", "committed")])
 
-    assert "Use semantic_changes, notes, and patch text as primary evidence." in prompt
+    assert "Use architectural_memory only when it adds concrete historical context." in prompt
+
+
+def test_build_scholar_prompt_contains_observed_risks_evidence_rule() -> None:
+    packet = make_packet()
+    prompt = build_scholar_prompt(packet, [("bloom/app.py", "committed")])
+
+    assert "observed_risks must cite specific packet evidence, not general patterns or possibilities." in prompt
+
+
+def test_build_scholar_prompt_contains_breaking_change_threshold_rule() -> None:
+    packet = make_packet()
+    prompt = build_scholar_prompt(packet, [("bloom/app.py", "committed")])
+
+    assert "Do not claim an api_contract or breaking-change risk without a specific mismatch, broken caller, or concrete inconsistency shown in the packet." in prompt
 
 
 def test_build_scholar_prompt_contains_co_updated_caller_rule() -> None:
     packet = make_packet()
     prompt = build_scholar_prompt(packet, [("bloom/app.py", "committed")])
 
-    assert (
-        "Do not flag callers as potentially broken if the packet shows they were updated alongside the callee"
-        in prompt
-    )
+    assert "Do not claim a caller is broken when the packet shows the caller was updated alongside the callee unless a mismatch is still visible." in prompt
 
 
-def test_build_scholar_prompt_contains_annotation_not_breaking_rule() -> None:
+def test_build_scholar_prompt_contains_private_helper_suppression_rule() -> None:
     packet = make_packet()
     prompt = build_scholar_prompt(packet, [("bloom/app.py", "committed")])
 
-    assert "Do not flag type annotation additions or optional dataclass fields as breaking changes." in prompt
+    assert "Do not claim a risk from removal or renaming of a private or underscore-prefixed helper unless the packet shows a concrete broken caller, exported API dependency, or failing test." in prompt
 
 
-def test_build_scholar_prompt_contains_no_hardcoded_value_risks_rule() -> None:
+def test_build_scholar_prompt_contains_internal_refactor_suppression_rule() -> None:
     packet = make_packet()
     prompt = build_scholar_prompt(packet, [("bloom/app.py", "committed")])
 
-    assert "Do not raise risks about hardcoded values or maintainability patterns" in prompt
+    assert "Do not claim a risk from an internal refactor or data-access rewrite unless the packet shows a concrete behavioral regression, dropped required data, or key mismatch." in prompt
 
 
-def test_build_scholar_prompt_contains_scores_amplify_evidence_rule() -> None:
+def test_build_scholar_prompt_contains_no_generic_maintainability_rule() -> None:
     packet = make_packet()
     prompt = build_scholar_prompt(packet, [("bloom/app.py", "committed")])
 
-    assert "Architectural scores and dependency centrality should amplify evidence, not replace it." in prompt
-
-
-def test_build_scholar_prompt_contains_observed_risks_must_cite_evidence_rule() -> None:
-    packet = make_packet()
-    prompt = build_scholar_prompt(packet, [("bloom/app.py", "committed")])
-
-    assert (
-        "observed_risks must cite specific evidence from the packet, not general patterns or possibilities."
-        in prompt
-    )
+    assert "Do not raise risks about hardcoded values, configuration externalization, or generic maintainability preferences unless a concrete behavioral failure is shown." in prompt
 
 
 def test_build_scholar_prompt_contains_weak_evidence_prefers_followup_rule() -> None:
     packet = make_packet()
     prompt = build_scholar_prompt(packet, [("bloom/app.py", "committed")])
 
-    assert "If evidence is weak, prefer a suggested_followup over a strong risk claim." in prompt
+    assert "If evidence is weak or incomplete, prefer an observation or suggested_followup over a strong risk claim." in prompt
 
 
 def test_build_scholar_prompt_payload_impacts_preserve_priority_order() -> None:

@@ -20,20 +20,22 @@ def build_scholar_prompt(
     changed_file_lookup = build_changed_file_lookup(packet.changed_files)
     selected_impacts = ordered_priority_impacts(packet, priority_entries)
 
+    impacts_payload = []
+    for impact in selected_impacts:
+        changed_file = changed_file_lookup.get((impact.path, impact.change_origin))
+        impacts_payload.append(
+            serialize_file_impact(
+                impact,
+                patch=changed_file.patch if changed_file is not None else None,
+            )
+        )
+
     payload = {
         "summary": packet.summary,
         "review_mode": packet.review_mode,
         "architectural_memory": packet.architectural_memory,
         "priority_files": serialize_priority_files(priority_entries),
-        "impacts": [
-            serialize_file_impact(
-                impact,
-                patch=changed_file_lookup.get((impact.path, impact.change_origin)).patch
-                if changed_file_lookup.get((impact.path, impact.change_origin)) is not None
-                else None,
-            )
-            for impact in selected_impacts
-        ],
+        "impacts": impacts_payload,
         "neighbors": [
             serialize_neighbor(neighbor)
             for neighbor in packet.neighbors
