@@ -146,10 +146,12 @@ def test_run_review_pipeline_orchestrates_three_stage_review(monkeypatch) -> Non
 
     def fake_build_scribe_prompt(
         packet_obj: ReviewPacket,
+        priorities: list[tuple[str, str]],
         scout_dict: dict,
         scholar_dict: dict,
     ) -> str:
         captured["scribe_packet"] = packet_obj
+        captured["scribe_priorities"] = priorities
         captured["scribe_scout"] = scout_dict
         captured["scribe_scholar"] = scholar_dict
         return "SCRIBE USER PROMPT"
@@ -176,6 +178,7 @@ def test_run_review_pipeline_orchestrates_three_stage_review(monkeypatch) -> Non
     assert captured["scribe_packet"] is packet
 
     assert captured["scholar_priorities"] == [("bloom/app.py", "committed")]
+    assert captured["scribe_priorities"] == [("bloom/app.py", "committed")]
 
     assert captured["scribe_scout"] == scout_result.to_dict()
     assert captured["scribe_scholar"] == scholar_result.to_dict()

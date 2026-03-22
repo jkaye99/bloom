@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from .base import ReviewerProvider
 from .errors import (
     ProviderConfigError,
@@ -9,9 +11,11 @@ from .errors import (
     ProviderResponseError,
 )
 from .factory import create_provider
-from .gemini import GeminiProvider
-from .ollama import OllamaProvider
-from .openai_compatible import OpenAICompatibleProvider
+
+if TYPE_CHECKING:
+    from .gemini import GeminiProvider
+    from .ollama import OllamaProvider
+    from .openai_compatible import OpenAICompatibleProvider
 
 __all__ = [
     "ReviewerProvider",
@@ -25,3 +29,16 @@ __all__ = [
     "ProviderResponseError",
     "ProviderRateLimitError",
 ]
+
+
+def __getattr__(name: str):
+    if name == "GeminiProvider":
+        from .gemini import GeminiProvider
+        return GeminiProvider
+    if name == "OllamaProvider":
+        from .ollama import OllamaProvider
+        return OllamaProvider
+    if name == "OpenAICompatibleProvider":
+        from .openai_compatible import OpenAICompatibleProvider
+        return OpenAICompatibleProvider
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

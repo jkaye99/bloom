@@ -2,9 +2,6 @@ from __future__ import annotations
 
 from .base import ReviewerProvider
 from .errors import ProviderConfigError
-from .gemini import GeminiProvider
-from .ollama import OllamaProvider
-from .openai_compatible import OpenAICompatibleProvider
 
 
 def create_provider(
@@ -15,12 +12,30 @@ def create_provider(
     normalized = provider.strip().lower()
 
     if normalized == "gemini":
+        try:
+            from .gemini import GeminiProvider
+        except ModuleNotFoundError as exc:
+            raise ProviderConfigError(
+                "Gemini support requires the Google GenAI package to be installed."
+            ) from exc
         return GeminiProvider(model=model)
 
     if normalized == "ollama":
+        try:
+            from .ollama import OllamaProvider
+        except ModuleNotFoundError as exc:
+            raise ProviderConfigError(
+                "Ollama support requires the ollama package to be installed."
+            ) from exc
         return OllamaProvider(model=model)
 
     if normalized in {"openai_compatible", "openai-compatible", "openai"}:
+        try:
+            from .openai_compatible import OpenAICompatibleProvider
+        except ModuleNotFoundError as exc:
+            raise ProviderConfigError(
+                "OpenAI-compatible support requires the openai package to be installed."
+            ) from exc
         return OpenAICompatibleProvider(model=model)
 
     raise ProviderConfigError(

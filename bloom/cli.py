@@ -4,7 +4,7 @@ import argparse
 
 from .app import run_review_job
 from .outputs import print_summary, write_outputs
-from .providers import ProviderError
+from .providers.errors import ProviderError
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -28,7 +28,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--provider",
         default="gemini",
-        help="LLM provider name (gemini, ollama)",
+        help="LLM provider name (gemini, ollama, openai_compatible)",
     )
     parser.add_argument(
         "--model",
