@@ -1,21 +1,41 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
 import lorekeeper
 
 
 MAX_NEIGHBORS = 12
 
+_RELATION_PRIORITY = {
+    "same_component": 0,
+    "dependent": 1,
+    "dependency": 2,
+}
 
-def list_project_files(repo_root) -> list[str]:
+
+def list_project_files(repo_root: Path) -> list[str]:
     listing, _ = lorekeeper.list_project_files(str(repo_root))
-    return [line.strip() for line in listing.splitlines() if line.strip()]
+
+    seen: set[str] = set()
+    files: list[str] = []
+    for line in listing.splitlines():
+        path = line.strip()
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        files.append(path)
+
+    return files
 
 
-def build_dependency_graph(repo_root, files):
+def build_dependency_graph(repo_root: Path, files: list[str]) -> Any:
     return lorekeeper.build_dependency_graph(str(repo_root), files)
 
 
-def component_map(graph) -> dict[str, tuple[int, int, list[str]]]:
+def component_map(graph: Any) -> dict[str, tuple[int, int, list[str]]]:
     mapping: dict[str, tuple[int, int, list[str]]] = {}
 
     try:
@@ -24,34 +44,57 @@ def component_map(graph) -> dict[str, tuple[int, int, list[str]]]:
         return mapping
 
     for component in components:
-        members = list(component.members)
-        score = int(component.score)
-        size = int(component.size)
+        try:
+            members = list(component.members)
+            score = int(component.score)
+            size = int(component.size)
+        except Exception:
+            continue
+
         for member in members:
             mapping[member] = (score, size, members)
 
     return mapping
 
 
+def _prefer_relation(current: str | None, candidate: str) -> str:
+    if current is None:
+        return candidate
+
+    current_priority = _RELATION_PRIORITY.get(current, 9)
+    candidate_priority = _RELATION_PRIORITY.get(candidate, 9)
+    return candidate if candidate_priority < current_priority else current
+
+
+def _add_relation(
+    relations: dict[str, str],
+    path: str,
+    relation: str,
+    *,
+    changed_set: set[str],
+) -> None:
+    if path in changed_set:
+        return
+
+    relations[path] = _prefer_relation(relations.get(path), relation)
+
+
 def collect_neighbor_candidates(
     changed_paths: list[str],
-    impacts,
+    impacts: Iterable[Any],
 ) -> dict[str, str]:
     relations: dict[str, str] = {}
     changed_set = set(changed_paths)
 
     for impact in impacts:
         for dep in impact.dependencies:
-            if dep not in changed_set:
-                relations.setdefault(dep, "dependency")
+            _add_relation(relations, dep, "dependency", changed_set=changed_set)
 
         for dependent in impact.dependents:
-            if dependent not in changed_set:
-                relations.setdefault(dependent, "dependent")
+            _add_relation(relations, dependent, "dependent", changed_set=changed_set)
 
         for member in impact.component_members:
-            if member not in changed_set:
-                relations.setdefault(member, "same_component")
+            _add_relation(relations, member, "same_component", changed_set=changed_set)
 
     return relations
 
@@ -61,11 +104,7 @@ def score_neighbor(
     risk_score: int,
     component_score: int | None,
 ) -> tuple[int, int, int]:
-    relation_priority = {
-        "same_component": 0,
-        "dependent": 1,
-        "dependency": 2,
-    }.get(relation, 9)
+    relation_priority = _RELATION_PRIORITY.get(relation, 9)
 
     return (
         relation_priority,

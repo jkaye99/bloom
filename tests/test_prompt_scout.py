@@ -31,8 +31,8 @@ def make_packet() -> ReviewPacket:
                 old_path=None,
             ),
             ChangedFile(
-                path="bloom/providers/factory.py",
-                status="A",
+                path="tests/test_app.py",
+                status="M",
                 patch="@@ -1,1 +1,1 @@",
                 change_origin="staged",
                 old_path=None,
@@ -64,7 +64,7 @@ def make_packet() -> ReviewPacket:
                 notes=["Important orchestration entrypoint."],
             ),
             FileImpact(
-                path="bloom/providers/factory.py",
+                path="tests/test_app.py",
                 change_origin="staged",
                 dependencies=[],
                 dependents=[],
@@ -84,129 +84,124 @@ def make_packet() -> ReviewPacket:
     )
 
 
-def test_scout_system_prompt_contains_expected_guidance() -> None:
+def _extract_payload(packet: ReviewPacket) -> dict:
+    prompt = build_scout_prompt(packet)
+    marker = "Review packet:\n"
+    return json.loads(prompt.split(marker, 1)[1])
+
+
+def test_scout_system_prompt_sets_role_and_core_constraints() -> None:
     assert "pull request triage" in SCOUT_SYSTEM_PROMPT
-    assert "Your only job is to rank the changed file entries that deserve the deepest review attention." in SCOUT_SYSTEM_PROMPT
     assert "Select review targets, not final findings." in SCOUT_SYSTEM_PROMPT
     assert "Output must be valid JSON." in SCOUT_SYSTEM_PROMPT
+    assert "Return exactly one JSON object." in SCOUT_SYSTEM_PROMPT
     assert "Treat the same path with different change_origin values as different review targets." in SCOUT_SYSTEM_PROMPT
-    assert "Prefer entries with concrete semantic changes, analysis notes, parse warnings, or other direct evidence-bearing changes." in SCOUT_SYSTEM_PROMPT
+
+
+def test_scout_system_prompt_prefers_source_files_over_supporting_tests() -> None:
     assert "Prefer production code, entrypoints, import-boundary changes, provider-selection changes, runtime/configuration boundary changes, and shared serialization or orchestration changes over tests when both are updated together." in SCOUT_SYSTEM_PROMPT
-    assert "Treat tests mainly as supporting evidence for a source-file change, not as primary review targets, unless the test introduces new logic or is the clearest place where a contract change is visible." in SCOUT_SYSTEM_PROMPT
-    assert "When the shortlist is limited, prefer coverage across distinct source-level change clusters rather than selecting multiple files that mostly reflect the same change." in SCOUT_SYSTEM_PROMPT
-    assert "Use review_focus_score, risk_score, architectural centrality, dependency relationships, component metadata, and architectural_memory as supporting prioritization signals, not as sole justification." in SCOUT_SYSTEM_PROMPT
-    assert "Do not prioritize a file only because it is central, historically important, high fan-out, or otherwise architecturally prominent." in SCOUT_SYSTEM_PROMPT
-    assert "Prefer evidence-bearing changes over speculative risk." in SCOUT_SYSTEM_PROMPT
+    assert "Treat tests as secondary to the corresponding source-file change." in SCOUT_SYSTEM_PROMPT
+    assert "prefer one representative source file from each distinct change cluster" in SCOUT_SYSTEM_PROMPT
 
 
 def test_scout_output_schema_has_expected_shape() -> None:
-    assert "priority_files" in SCOUT_OUTPUT_SCHEMA
-    assert "summary" in SCOUT_OUTPUT_SCHEMA
+    assert SCOUT_OUTPUT_SCHEMA == {
+        "priority_files": [
+            {
+                "path": "path/to/file",
+                "change_origin": "committed | staged | unstaged",
+                "reason": "why this file entry deserves deeper review",
+            }
+        ],
+        "summary": "short triage summary",
+    }
 
-    first_item = SCOUT_OUTPUT_SCHEMA["priority_files"][0]
-    assert first_item["path"] == "path/to/file"
-    assert "change_origin" in first_item
-    assert "reason" in first_item
 
+def test_build_scout_prompt_has_expected_sections() -> None:
+    prompt = build_scout_prompt(make_packet())
 
-def test_build_scout_prompt_contains_schema_constraints_and_packet_data() -> None:
-    packet = make_packet()
-
-    prompt = build_scout_prompt(packet)
-
-    assert "Select the changed file entries that deserve the deepest review attention." in prompt
+    assert prompt.startswith("Select the changed file entries that deserve the deepest review attention.")
     assert "Return ONLY a valid JSON object matching this schema:" in prompt
+    assert json.dumps(SCOUT_OUTPUT_SCHEMA, indent=2) in prompt
     assert "Constraints:" in prompt
     assert "Review packet:" in prompt
+
+
+def test_build_scout_prompt_includes_load_bearing_rules() -> None:
+    prompt = build_scout_prompt(make_packet())
 
     assert "priority_files must reference only entries present in changed_files." in prompt
     assert "Use both path and change_origin." in prompt
     assert "Return a short ranked shortlist, not an exhaustive list." in prompt
-    assert "Prefer entries with concrete semantic changes, analysis notes, parse warnings, deletions, renames, decorator changes, or signature changes." in prompt
-    assert "Prefer production code and runtime-boundary changes over tests when both are updated together." in prompt
-    assert "Use review_focus_score, risk_score, architectural importance, dependency relationships, and historical context as supporting signals, not sole justification." in prompt
-    assert "Do not prioritize an entry only because it is central, historically important, or high fan-out." in prompt
-
-    assert '"repo_root": "."' in prompt
-    assert '"base_ref": "main"' in prompt
-    assert '"merge_base": "abc123"' in prompt
-    assert '"review_mode": "branch"' in prompt
-    assert '"summary": "Packet summary"' in prompt
+    assert "Treat tests as secondary to the corresponding source change; do not select multiple tests for the same source-level change" in prompt
 
 
-def test_build_scout_prompt_includes_changed_files_and_impacts() -> None:
-    packet = make_packet()
-
-    prompt = build_scout_prompt(packet)
-
-    assert '"changed_files"' in prompt
-    assert '"impacts"' in prompt
-
-    assert '"path": "bloom/app.py"' in prompt
-    assert '"change_origin": "committed"' in prompt
-    assert '"status": "M"' in prompt
-
-    assert '"path": "bloom/providers/factory.py"' in prompt
-    assert '"change_origin": "staged"' in prompt
-    assert '"status": "A"' in prompt
-
-    assert '"risk_score": 7' in prompt
-    assert '"review_focus_score": 8' in prompt
-    assert '"component_score": 6' in prompt
-    assert '"component_size": 2' in prompt
-
-
-def test_build_scout_prompt_includes_semantic_changes_in_compact_impacts() -> None:
-    packet = make_packet()
-
-    prompt = build_scout_prompt(packet)
-
-    assert '"semantic_changes"' in prompt
-    assert '"kind": "signature_changed"' in prompt
-    assert '"item_kind": "Function"' in prompt
-    assert '"item_name": "run_review_job"' in prompt
-    assert '"detail": "signature changed"' in prompt
-    assert '"old_value": "def run_review_job(): ..."' in prompt
-    assert '"new_value": "def run_review_job(target): ..."' in prompt
-
-
-def test_build_scout_prompt_contains_valid_json_schema_block() -> None:
-    packet = make_packet()
-
-    prompt = build_scout_prompt(packet)
-
-    schema_json = json.dumps(SCOUT_OUTPUT_SCHEMA, indent=2)
-    assert schema_json in prompt
-
-
-def test_build_scout_prompt_serializes_payload_json() -> None:
-    packet = make_packet()
-
-    prompt = build_scout_prompt(packet)
-
-    marker = "Review packet:\n"
-    assert marker in prompt
-
-    payload_text = prompt.split(marker, 1)[1]
-    payload = json.loads(payload_text)
+def test_build_scout_prompt_payload_includes_top_level_context() -> None:
+    payload = _extract_payload(make_packet())
 
     assert payload["repo_root"] == "."
     assert payload["base_ref"] == "main"
     assert payload["merge_base"] == "abc123"
     assert payload["review_mode"] == "branch"
     assert payload["summary"] == "Packet summary"
+    assert payload["architectural_memory"] == {"runs": 2, "known_hotspots": []}
 
-    assert len(payload["changed_files"]) == 2
-    assert len(payload["impacts"]) == 2
 
-    first_impact = payload["impacts"][0]
-    assert first_impact["path"] == "bloom/app.py"
-    assert first_impact["change_origin"] == "committed"
-    assert first_impact["risk_score"] == 7
-    assert first_impact["review_focus_score"] == 8
-    assert first_impact["semantic_changes"][0]["kind"] == "signature_changed"
-    assert first_impact["semantic_changes"][0]["item_kind"] == "Function"
-    assert first_impact["semantic_changes"][0]["item_name"] == "run_review_job"
-    assert first_impact["semantic_changes"][0]["detail"] == "signature changed"
-    assert first_impact["semantic_changes"][0]["old_value"] == "def run_review_job(): ..."
-    assert first_impact["semantic_changes"][0]["new_value"] == "def run_review_job(target): ..."
+def test_build_scout_prompt_serializes_changed_files() -> None:
+    payload = _extract_payload(make_packet())
+
+    assert payload["changed_files"] == [
+        {
+            "path": "bloom/app.py",
+            "change_origin": "committed",
+            "status": "M",
+            "old_path": None,
+        },
+        {
+            "path": "tests/test_app.py",
+            "change_origin": "staged",
+            "status": "M",
+            "old_path": None,
+        },
+    ]
+
+
+def test_build_scout_prompt_serializes_rich_impact_fields() -> None:
+    payload = _extract_payload(make_packet())
+
+    app_impact = payload["impacts"][0]
+    assert app_impact["path"] == "bloom/app.py"
+    assert app_impact["change_origin"] == "committed"
+    assert app_impact["status"] == "M"
+    assert app_impact["old_path"] is None
+    assert app_impact["is_test_file"] is False
+    assert app_impact["risk_score"] == 7
+    assert app_impact["review_focus_score"] == 8
+    assert app_impact["component_score"] == 6
+    assert app_impact["component_size"] == 2
+    assert app_impact["dependencies"] == ["bloom/review.py"]
+    assert app_impact["dependents"] == ["bloom/cli.py"]
+    assert app_impact["notes"] == ["Important orchestration entrypoint."]
+    assert app_impact["semantic_change_kinds"] == ["signature_changed"]
+
+
+def test_build_scout_prompt_marks_test_files_explicitly() -> None:
+    payload = _extract_payload(make_packet())
+
+    test_impact = payload["impacts"][1]
+    assert test_impact["path"] == "tests/test_app.py"
+    assert test_impact["is_test_file"] is True
+    assert test_impact["status"] == "M"
+
+
+def test_build_scout_prompt_serializes_semantic_changes() -> None:
+    payload = _extract_payload(make_packet())
+
+    assert payload["impacts"][0]["semantic_changes"][0] == {
+        "kind": "signature_changed",
+        "item_kind": "Function",
+        "item_name": "run_review_job",
+        "detail": "signature changed",
+        "old_value": "def run_review_job(): ...",
+        "new_value": "def run_review_job(target): ...",
+    }
