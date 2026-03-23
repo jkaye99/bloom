@@ -17,10 +17,13 @@ from .providers.base import ReviewerProvider
 
 
 def run_review_pipeline(
-    reviewer: ReviewerProvider,
+    *,
+    scout_provider: ReviewerProvider,
+    scholar_provider: ReviewerProvider,
+    scribe_provider: ReviewerProvider,
     packet: ReviewPacket,
 ) -> tuple[ReviewResult, ScoutResult, ScholarResult]:
-    scout_raw = reviewer.generate_json(
+    scout_raw = scout_provider.generate_json(
         system_prompt=SCOUT_SYSTEM_PROMPT,
         user_prompt=build_scout_prompt(packet),
     )
@@ -29,13 +32,13 @@ def run_review_pipeline(
     all_priorities = ordered_priority_entries(packet, scout_result)
     scholar_priorities = scholar_priority_entries(all_priorities)
 
-    scholar_raw = reviewer.generate_json(
+    scholar_raw = scholar_provider.generate_json(
         system_prompt=SCHOLAR_SYSTEM_PROMPT,
         user_prompt=build_scholar_prompt(packet, scholar_priorities),
     )
     scholar_result = ScholarResult.from_dict(scholar_raw)
 
-    final_raw = reviewer.generate_json(
+    final_raw = scribe_provider.generate_json(
         system_prompt=SCRIBE_SYSTEM_PROMPT,
         user_prompt=build_scribe_prompt(
             packet,

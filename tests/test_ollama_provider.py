@@ -55,10 +55,11 @@ def make_provider(
     import bloom.providers.ollama as ollama_module
 
     monkeypatch.setattr(ollama_module.ollama, "ResponseError", FakeResponseError)
+    monkeypatch.setattr(ollama_module.ollama, "Client", lambda *, host: None)
+
     provider = OllamaProvider(model=model, base_url=base_url)
     provider.client = FakeClient(responses)
     return provider
-
 
 def test_provider_constants_are_expected() -> None:
     assert DEFAULT_OLLAMA_BASE_URL == "http://localhost:11434"
