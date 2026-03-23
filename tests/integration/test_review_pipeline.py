@@ -10,56 +10,9 @@ from bloom.review import run_review_pipeline
 
 
 class FakeProvider(ReviewerProvider):
-    def __init__(self) -> None:
+    def __init__(self, responses: list[dict]) -> None:
         self.calls: list[tuple[str, str]] = []
-        self._responses: list[dict] = [
-            {
-                "summary": "Scout summary",
-                "priority_files": [
-                    {
-                        "path": "bloom/app.py",
-                        "change_origin": "committed",
-                        "reason": "Provider factory wiring is important",
-                    }
-                ],
-            },
-            {
-                "summary": "Scholar summary",
-                "notes": [
-                    {
-                        "file": "bloom/app.py",
-                        "change_origin": "committed",
-                        "observations": [
-                            "Factory selection adds a configuration boundary."
-                        ],
-                        "observed_risks": [
-                            "Bad provider keys now fail at runtime."
-                        ],
-                        "suggested_followups": [
-                            "Validate provider names clearly at the CLI boundary."
-                        ],
-                    }
-                ],
-            },
-            {
-                "summary": "Final review summary",
-                "overall_risk": "medium",
-                "findings": [
-                    {
-                        "category": "architecture",
-                        "severity": "medium",
-                        "file": "bloom/app.py",
-                        "title": "Factory-based provider instantiation risks",
-                        "evidence": "run_review_job now uses a provider string parameter to instantiate objects via a factory.",
-                        "explanation": "Moving from concrete class injection to string-based factory resolution introduces runtime failure paths if providers are invalid or misconfigured.",
-                        "suggestion": "Validate provider keys and provider-specific setup early.",
-                        "confidence": "medium",
-                    }
-                ],
-                "missing_tests": [],
-                "architectural_notes": [],
-            },
-        ]
+        self._responses = list(responses)
 
     @property
     def provider_name(self) -> str:
@@ -87,10 +40,56 @@ class FakeProvider(ReviewerProvider):
         return self._responses.pop(0)
 
 
+_SCOUT_RESPONSE = {
+    "summary": "Scout summary",
+    "priority_files": [
+        {
+            "path": "bloom/app.py",
+            "change_origin": "committed",
+            "reason": "Provider factory wiring is important",
+        }
+    ],
+}
+
+_SCHOLAR_RESPONSE = {
+    "summary": "Scholar summary",
+    "notes": [
+        {
+            "file": "bloom/app.py",
+            "change_origin": "committed",
+            "observations": ["Factory selection adds a configuration boundary."],
+            "observed_risks": ["Bad provider keys now fail at runtime."],
+            "suggested_followups": ["Validate provider names clearly at the CLI boundary."],
+        }
+    ],
+}
+
+_SCRIBE_RESPONSE = {
+    "summary": "Final review summary",
+    "overall_risk": "medium",
+    "findings": [
+        {
+            "category": "architecture",
+            "severity": "medium",
+            "file": "bloom/app.py",
+            "title": "Factory-based provider instantiation risks",
+            "evidence": "run_review_job now uses a provider string parameter to instantiate objects via a factory.",
+            "explanation": "Moving from concrete class injection to string-based factory resolution introduces runtime failure paths if providers are invalid or misconfigured.",
+            "suggestion": "Validate provider keys and provider-specific setup early.",
+            "confidence": "medium",
+        }
+    ],
+    "missing_tests": [],
+    "architectural_notes": [],
+}
+
+
 def test_run_review_pipeline_orchestrates_three_stage_review(monkeypatch) -> None:
     import bloom.review as review_module
 
-    provider = FakeProvider()
+    scout_provider = FakeProvider([_SCOUT_RESPONSE])
+    scholar_provider = FakeProvider([_SCHOLAR_RESPONSE])
+    scribe_provider = FakeProvider([_SCRIBE_RESPONSE])
 
     packet = ReviewPacket(
         repo_root=".",
@@ -160,18 +159,25 @@ def test_run_review_pipeline_orchestrates_three_stage_review(monkeypatch) -> Non
     monkeypatch.setattr(review_module, "build_scholar_prompt", fake_build_scholar_prompt)
     monkeypatch.setattr(review_module, "build_scribe_prompt", fake_build_scribe_prompt)
 
-    final_result, scout_result, scholar_result = run_review_pipeline(provider, packet)
+    final_result, scout_result, scholar_result = run_review_pipeline(
+        scout_provider=scout_provider,
+        scholar_provider=scholar_provider,
+        scribe_provider=scribe_provider,
+        packet=packet,
+    )
 
-    assert len(provider.calls) == 3
+    assert len(scout_provider.calls) == 1
+    assert len(scholar_provider.calls) == 1
+    assert len(scribe_provider.calls) == 1
 
-    assert provider.calls[0][0] == review_module.SCOUT_SYSTEM_PROMPT
-    assert provider.calls[0][1] == "SCOUT USER PROMPT"
+    assert scout_provider.calls[0][0] == review_module.SCOUT_SYSTEM_PROMPT
+    assert scout_provider.calls[0][1] == "SCOUT USER PROMPT"
 
-    assert provider.calls[1][0] == review_module.SCHOLAR_SYSTEM_PROMPT
-    assert provider.calls[1][1] == "SCHOLAR USER PROMPT"
+    assert scholar_provider.calls[0][0] == review_module.SCHOLAR_SYSTEM_PROMPT
+    assert scholar_provider.calls[0][1] == "SCHOLAR USER PROMPT"
 
-    assert provider.calls[2][0] == review_module.SCRIBE_SYSTEM_PROMPT
-    assert provider.calls[2][1] == "SCRIBE USER PROMPT"
+    assert scribe_provider.calls[0][0] == review_module.SCRIBE_SYSTEM_PROMPT
+    assert scribe_provider.calls[0][1] == "SCRIBE USER PROMPT"
 
     assert captured["scout_packet"] is packet
     assert captured["scholar_packet"] is packet

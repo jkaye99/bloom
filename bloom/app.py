@@ -13,9 +13,21 @@ from .git_tools import (
     get_merge_base,
 )
 from .memory import load_memory, summarize_memory, update_memory
-from .models import ChangedFile, ReviewPacket, ReviewResult, ScholarResult, ScoutResult
-from .providers.factory import create_provider
+from .models import (
+    ChangedFile,
+    LlmTarget,
+    ReviewLlmTargets,
+    ReviewPacket,
+    ReviewResult,
+    ScholarResult,
+    ScoutResult,
+)
+from .providers.base import ReviewerProvider
+from .providers.factory import create_provider_for_target
 from .review import run_review_pipeline
+
+_DEFAULT_TARGET = LlmTarget(provider="gemini", model="gemini-3.1-flash-lite-preview")
+_DEFAULT_LLM_TARGETS = ReviewLlmTargets.with_fallbacks(default=_DEFAULT_TARGET)
 
 
 @dataclass(slots=True)
@@ -31,6 +43,19 @@ class ReviewRun:
     result: ReviewResult
     scout_result: ScoutResult
     scholar_result: ScholarResult
+    llms: ReviewLlmTargets
+
+    @property
+    def scout_target(self) -> LlmTarget:
+        return self.llms.scout
+
+    @property
+    def scholar_target(self) -> LlmTarget:
+        return self.llms.scholar
+
+    @property
+    def scribe_target(self) -> LlmTarget:
+        return self.llms.scribe
 
 
 def run_review_job(
@@ -38,8 +63,7 @@ def run_review_job(
     repo: str | Path = ".",
     base: str | None = None,
     mode: str = "all",
-    provider: str = "gemini",
-    model: str = "gemini-3.1-flash-lite-preview",
+    llms: ReviewLlmTargets = _DEFAULT_LLM_TARGETS,
     include_lockfiles: bool = False,
 ) -> ReviewRun:
     repo_root = discover_repo_root(Path(repo))
@@ -87,8 +111,21 @@ def run_review_job(
         architectural_memory=memory_summary,
     )
 
-    reviewer = create_provider(provider=provider, model=model)
-    result, scout_result, scholar_result = run_review_pipeline(reviewer, packet)
+    provider_cache: dict[LlmTarget, ReviewerProvider] = {}
+
+    def provider_for(target: LlmTarget) -> ReviewerProvider:
+        cached = provider_cache.get(target)
+        if cached is None:
+            cached = create_provider_for_target(target)
+            provider_cache[target] = cached
+        return cached
+
+    result, scout_result, scholar_result = run_review_pipeline(
+        scout_provider=provider_for(llms.scout),
+        scholar_provider=provider_for(llms.scholar),
+        scribe_provider=provider_for(llms.scribe),
+        packet=packet,
+    )
 
     update_memory(repo_root, memory_state, packet, result)
 
@@ -104,4 +141,5 @@ def run_review_job(
         result=result,
         scout_result=scout_result,
         scholar_result=scholar_result,
+        llms=llms,
     )

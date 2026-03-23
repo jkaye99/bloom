@@ -3,8 +3,18 @@ from __future__ import annotations
 import argparse
 
 from .app import run_review_job
+from .models import LlmTarget, ReviewLlmTargets
 from .outputs import print_summary, write_outputs
 from .providers.errors import ProviderError
+
+_DEFAULT_LLM = "gemini:gemini-3.1-flash-lite-preview"
+
+
+def _parse_llm(value: str) -> LlmTarget:
+    try:
+        return LlmTarget.parse(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from e
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -26,14 +36,39 @@ def main(argv: list[str] | None = None) -> None:
         help="Which change set to review",
     )
     parser.add_argument(
-        "--provider",
-        default="gemini",
-        help="LLM provider name (gemini, ollama, openai_compatible)",
+        "--llm",
+        default=_DEFAULT_LLM,
+        metavar="PROVIDER:MODEL",
+        type=_parse_llm,
+        help=(
+            "LLM to use for all stages unless overridden by --scout-llm, "
+            "--scholar-llm, or --scribe-llm. "
+            "Format: provider:model "
+            "(e.g. gemini:gemini-2.5-flash or ollama:qwen3-code:30b "
+            "or openai_compatible:devstral-small-2:24b). "
+            f"Default: {_DEFAULT_LLM}"
+        ),
     )
     parser.add_argument(
-        "--model",
-        default="gemini-3.1-flash-lite-preview",
-        help="Model name",
+        "--scout-llm",
+        default=None,
+        metavar="PROVIDER:MODEL",
+        type=_parse_llm,
+        help="LLM for the scout (triage) stage. Defaults to --llm.",
+    )
+    parser.add_argument(
+        "--scholar-llm",
+        default=None,
+        metavar="PROVIDER:MODEL",
+        type=_parse_llm,
+        help="LLM for the scholar (deep analysis) stage. Defaults to --llm.",
+    )
+    parser.add_argument(
+        "--scribe-llm",
+        default=None,
+        metavar="PROVIDER:MODEL",
+        type=_parse_llm,
+        help="LLM for the scribe (report writing) stage. Defaults to --llm.",
     )
     parser.add_argument(
         "--json-out",
@@ -51,7 +86,7 @@ def main(argv: list[str] | None = None) -> None:
         help="Path to write the analysis packet",
     )
     parser.add_argument(
-        "--include-lockfiles",
+        "--include_lockfiles",
         action="store_true",
         help="Include lockfiles like Cargo.lock in review input",
     )
@@ -63,13 +98,19 @@ def main(argv: list[str] | None = None) -> None:
 
     args = parser.parse_args(argv)
 
+    llms = ReviewLlmTargets.with_fallbacks(
+        default=args.llm,
+        scout=args.scout_llm,
+        scholar=args.scholar_llm,
+        scribe=args.scribe_llm,
+    )
+
     try:
         run = run_review_job(
             repo=args.repo,
             base=args.base,
             mode=args.mode,
-            provider=args.provider,
-            model=args.model,
+            llms=llms,
             include_lockfiles=args.include_lockfiles,
         )
     except ProviderError as exc:

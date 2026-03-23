@@ -36,6 +36,11 @@ def write_outputs(
     Path(debug_llm_out).write_text(
         json.dumps(
             {
+                "models": {
+                    "scout": str(run.scout_target),
+                    "scholar": str(run.scholar_target),
+                    "scribe": str(run.scribe_target),
+                },
                 "scout": run.scout_result.to_dict(),
                 "scholar": run.scholar_result.to_dict(),
             },
@@ -71,6 +76,9 @@ def print_summary(
     print(f"Changed file entries: {len(run.changed_files)}")
     print(f"Unique file paths: {unique_paths}")
     print(f"Memory runs before this review: {run.memory_runs_before}")
+    print(f"Scout:   {run.scout_target}")
+    print(f"Scholar: {run.scholar_target}")
+    print(f"Scribe:  {run.scribe_target}")
     print()
     print(f"Summary: {run.result.summary}")
     print(f"Overall risk: {run.result.overall_risk}")

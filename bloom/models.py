@@ -4,10 +4,66 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class LlmTarget:
     provider: str
     model: str
+
+    def __post_init__(self) -> None:
+        provider = self.provider.strip().lower()
+        model = self.model.strip()
+
+        if not provider or not model:
+            raise ValueError("LlmTarget requires both provider and model.")
+
+        object.__setattr__(self, "provider", provider)
+        object.__setattr__(self, "model", model)
+
+    @classmethod
+    def parse(cls, value: str) -> "LlmTarget":
+        provider, sep, model = value.partition(":")
+        if not sep:
+            raise ValueError(
+                f"Invalid LLM target {value!r}. "
+                "Expected format: provider:model "
+                "(e.g. gemini:gemini-2.5-flash or ollama:qwen3-code:30b "
+                "or openai_compatible:devstral-small-2:24b)"
+            )
+
+        try:
+            return cls(provider=provider, model=model)
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid LLM target {value!r}. "
+                "Expected format: provider:model "
+                "(e.g. gemini:gemini-2.5-flash or ollama:qwen3-code:30b "
+                "or openai_compatible:devstral-small-2:24b)"
+            ) from exc
+
+    def __str__(self) -> str:
+        return f"{self.provider}:{self.model}"
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewLlmTargets:
+    scout: LlmTarget
+    scholar: LlmTarget
+    scribe: LlmTarget
+
+    @classmethod
+    def with_fallbacks(
+        cls,
+        *,
+        default: LlmTarget,
+        scout: LlmTarget | None = None,
+        scholar: LlmTarget | None = None,
+        scribe: LlmTarget | None = None,
+    ) -> "ReviewLlmTargets":
+        return cls(
+            scout=scout or default,
+            scholar=scholar or default,
+            scribe=scribe or default,
+        )
 
 
 @dataclass(slots=True)

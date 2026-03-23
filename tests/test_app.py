@@ -6,7 +6,7 @@ import pytest
 
 from bloom.app import ReviewRun, run_review_job
 from bloom.git_tools import GitError
-from bloom.models import ChangedFile
+from bloom.models import ChangedFile, LlmTarget, ReviewLlmTargets
 
 
 def make_changed(
@@ -26,20 +26,39 @@ def make_changed(
     )
 
 
-def test_run_review_job_success_with_explicit_base(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def _simple_pipeline(*, scout_provider, scholar_provider, scribe_provider, packet):
+    return object(), object(), object()
+
+
+def test_run_review_job_success_with_explicit_base(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     import bloom.app as app_module
 
     changed_files = [
         make_changed(path="bloom/app.py", patch="patch", change_origin="committed"),
     ]
     packet = object()
-    reviewer = object()
     result = object()
     scout_result = object()
     scholar_result = object()
 
+    scout_target = LlmTarget(provider="gemini", model="gemini-2.5-flash")
+    scholar_target = LlmTarget(provider="gemini", model="gemini-2.5-pro")
+    scribe_target = LlmTarget(provider="gemini", model="gemini-2.5-flash")
+    llms = ReviewLlmTargets(
+        scout=scout_target,
+        scholar=scholar_target,
+        scribe=scribe_target,
+    )
+
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
-    monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "feature/provider-interface")
+    monkeypatch.setattr(
+        app_module,
+        "current_branch",
+        lambda repo_root: "feature/provider-interface",
+    )
 
     detect_called = {"value": False}
 
@@ -48,9 +67,19 @@ def test_run_review_job_success_with_explicit_base(monkeypatch: pytest.MonkeyPat
         return "should-not-be-used"
 
     monkeypatch.setattr(app_module, "detect_base_ref", fake_detect_base_ref)
-    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref: "merge-base-123")
+    monkeypatch.setattr(
+        app_module,
+        "get_merge_base",
+        lambda repo_root, base_ref: "merge-base-123",
+    )
 
-    def fake_collect_changes(repo_root: Path, *, mode: str, base_ref: str, include_lockfiles: bool):
+    def fake_collect_changes(
+        repo_root: Path,
+        *,
+        mode: str,
+        base_ref: str,
+        include_lockfiles: bool,
+    ):
         assert repo_root == tmp_path
         assert mode == "branch"
         assert base_ref == "develop"
@@ -62,7 +91,11 @@ def test_run_review_job_success_with_explicit_base(monkeypatch: pytest.MonkeyPat
     memory_state = {"version": 1}
     memory_summary = {"runs": 2}
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: memory_state)
-    monkeypatch.setattr(app_module, "summarize_memory", lambda state: memory_summary)
+    monkeypatch.setattr(
+        app_module,
+        "summarize_memory",
+        lambda state: memory_summary,
+    )
 
     def fake_build_review_packet(**kwargs):
         assert kwargs["repo_root"] == tmp_path
@@ -75,18 +108,23 @@ def test_run_review_job_success_with_explicit_base(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
 
-    def fake_create_provider(*, provider: str, model: str):
-        assert provider == "gemini"
-        assert model == "gemini-3.1-flash-lite-preview"
-        return reviewer
+    created_providers: list[tuple[str, str]] = []
 
-    monkeypatch.setattr(app_module, "create_provider", fake_create_provider)
+    def fake_create_provider_for_target(target: LlmTarget):
+        created_providers.append((target.provider, target.model))
+        return object()
 
-    def fake_run_review_pipeline(reviewer_obj, packet_obj):
-        assert reviewer_obj is reviewer
-        assert packet_obj is packet
+    monkeypatch.setattr(
+        app_module,
+        "create_provider_for_target",
+        fake_create_provider_for_target,
+    )
+
+    def fake_run_review_pipeline(*, scout_provider, scholar_provider, scribe_provider, packet):
+        assert packet is packet_obj
         return result, scout_result, scholar_result
 
+    packet_obj = packet
     monkeypatch.setattr(app_module, "run_review_pipeline", fake_run_review_pipeline)
 
     update_calls: dict[str, object] = {}
@@ -103,8 +141,7 @@ def test_run_review_job_success_with_explicit_base(monkeypatch: pytest.MonkeyPat
         repo=tmp_path,
         base="develop",
         mode="branch",
-        provider="gemini",
-        model="gemini-3.1-flash-lite-preview",
+        llms=llms,
         include_lockfiles=True,
     )
 
@@ -120,6 +157,10 @@ def test_run_review_job_success_with_explicit_base(monkeypatch: pytest.MonkeyPat
     assert run.result is result
     assert run.scout_result is scout_result
     assert run.scholar_result is scholar_result
+    assert run.llms == llms
+    assert run.scout_target == scout_target
+    assert run.scholar_target == scholar_target
+    assert run.scribe_target == scribe_target
 
     assert detect_called["value"] is False
 
@@ -130,8 +171,17 @@ def test_run_review_job_success_with_explicit_base(monkeypatch: pytest.MonkeyPat
         "result": result,
     }
 
+    # scout and scribe share the same LlmTarget, so provider creation is cached
+    assert created_providers == [
+        ("gemini", "gemini-2.5-flash"),
+        ("gemini", "gemini-2.5-pro"),
+    ]
 
-def test_run_review_job_uses_detected_base_for_branch_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+
+def test_run_review_job_uses_detected_base_for_branch_mode(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     import bloom.app as app_module
 
     changed_files = [make_changed(path="bloom/app.py", patch="patch")]
@@ -142,7 +192,13 @@ def test_run_review_job_uses_detected_base_for_branch_mode(monkeypatch: pytest.M
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
     monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref: "mbase")
 
-    def fake_collect_changes(repo_root: Path, *, mode: str, base_ref: str, include_lockfiles: bool):
+    def fake_collect_changes(
+        repo_root: Path,
+        *,
+        mode: str,
+        base_ref: str,
+        include_lockfiles: bool,
+    ):
         assert mode == "branch"
         assert base_ref == "main"
         return changed_files
@@ -151,14 +207,19 @@ def test_run_review_job_uses_detected_base_for_branch_mode(monkeypatch: pytest.M
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
     monkeypatch.setattr(app_module, "build_review_packet", lambda **kwargs: packet)
-    monkeypatch.setattr(app_module, "create_provider", lambda provider, model: object())
-    monkeypatch.setattr(app_module, "run_review_pipeline", lambda reviewer, packet_obj: (object(), object(), object()))
-    monkeypatch.setattr(app_module, "update_memory", lambda repo_root, state, packet_obj, result: None)
-
-    run = run_review_job(
-        repo=tmp_path,
-        mode="branch",
+    monkeypatch.setattr(
+        app_module,
+        "create_provider_for_target",
+        lambda target: object(),
     )
+    monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
+    monkeypatch.setattr(
+        app_module,
+        "update_memory",
+        lambda repo_root, state, packet_obj, result: None,
+    )
+
+    run = run_review_job(repo=tmp_path, mode="branch")
 
     assert run.base_ref == "main"
     assert run.merge_base == "mbase"
@@ -179,10 +240,7 @@ def test_run_review_job_branch_mode_reraises_git_error_when_base_detection_fails
     monkeypatch.setattr(app_module, "detect_base_ref", fake_detect_base_ref)
 
     with pytest.raises(GitError) as exc_info:
-        run_review_job(
-            repo=tmp_path,
-            mode="branch",
-        )
+        run_review_job(repo=tmp_path, mode="branch")
 
     assert str(exc_info.value) == "no base"
 
@@ -202,10 +260,7 @@ def test_run_review_job_all_mode_reraises_git_error_when_base_detection_fails(
     monkeypatch.setattr(app_module, "detect_base_ref", fake_detect_base_ref)
 
     with pytest.raises(GitError) as exc_info:
-        run_review_job(
-            repo=tmp_path,
-            mode="all",
-        )
+        run_review_job(repo=tmp_path, mode="all")
 
     assert str(exc_info.value) == "no base"
 
@@ -235,7 +290,13 @@ def test_run_review_job_staged_mode_uses_not_used_base_when_detection_fails(
 
     monkeypatch.setattr(app_module, "get_merge_base", fake_get_merge_base)
 
-    def fake_collect_changes(repo_root: Path, *, mode: str, base_ref: str, include_lockfiles: bool):
+    def fake_collect_changes(
+        repo_root: Path,
+        *,
+        mode: str,
+        base_ref: str,
+        include_lockfiles: bool,
+    ):
         assert mode == "staged"
         assert base_ref == "main"
         return changed_files
@@ -250,14 +311,19 @@ def test_run_review_job_staged_mode_uses_not_used_base_when_detection_fails(
         return packet
 
     monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
-    monkeypatch.setattr(app_module, "create_provider", lambda provider, model: object())
-    monkeypatch.setattr(app_module, "run_review_pipeline", lambda reviewer, packet_obj: (object(), object(), object()))
-    monkeypatch.setattr(app_module, "update_memory", lambda repo_root, state, packet_obj, result: None)
-
-    run = run_review_job(
-        repo=tmp_path,
-        mode="staged",
+    monkeypatch.setattr(
+        app_module,
+        "create_provider_for_target",
+        lambda target: object(),
     )
+    monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
+    monkeypatch.setattr(
+        app_module,
+        "update_memory",
+        lambda repo_root, state, packet_obj, result: None,
+    )
+
+    run = run_review_job(repo=tmp_path, mode="staged")
 
     assert run.base_ref == "(not used)"
     assert run.merge_base == "(not used)"
@@ -281,7 +347,13 @@ def test_run_review_job_unstaged_mode_uses_not_used_base_when_detection_fails(
 
     monkeypatch.setattr(app_module, "detect_base_ref", fake_detect_base_ref)
 
-    def fake_collect_changes(repo_root: Path, *, mode: str, base_ref: str, include_lockfiles: bool):
+    def fake_collect_changes(
+        repo_root: Path,
+        *,
+        mode: str,
+        base_ref: str,
+        include_lockfiles: bool,
+    ):
         assert mode == "unstaged"
         assert base_ref == "main"
         return changed_files
@@ -296,36 +368,135 @@ def test_run_review_job_unstaged_mode_uses_not_used_base_when_detection_fails(
         return packet
 
     monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
-    monkeypatch.setattr(app_module, "create_provider", lambda provider, model: object())
-    monkeypatch.setattr(app_module, "run_review_pipeline", lambda reviewer, packet_obj: (object(), object(), object()))
-    monkeypatch.setattr(app_module, "update_memory", lambda repo_root, state, packet_obj, result: None)
-
-    run = run_review_job(
-        repo=tmp_path,
-        mode="unstaged",
+    monkeypatch.setattr(
+        app_module,
+        "create_provider_for_target",
+        lambda target: object(),
     )
+    monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
+    monkeypatch.setattr(
+        app_module,
+        "update_memory",
+        lambda repo_root, state, packet_obj, result: None,
+    )
+
+    run = run_review_job(repo=tmp_path, mode="unstaged")
 
     assert run.base_ref == "(not used)"
     assert run.merge_base == "(not used)"
 
 
-def test_run_review_job_raises_when_no_changed_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_run_review_job_raises_when_no_changed_files(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     import bloom.app as app_module
 
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "feature/test")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
     monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref: "mbase")
-
-    def fake_collect_changes(repo_root: Path, *, mode: str, base_ref: str, include_lockfiles: bool):
-        return []
-
-    monkeypatch.setattr(app_module, "collect_changes", fake_collect_changes)
+    monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: [])
 
     with pytest.raises(SystemExit) as exc_info:
-        run_review_job(
-            repo=tmp_path,
-            mode="branch",
-        )
+        run_review_job(repo=tmp_path, mode="branch")
 
     assert str(exc_info.value) == "No changed files found for mode 'branch' after filtering."
+
+
+def test_run_review_job_per_stage_override(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.app as app_module
+
+    changed_files = [make_changed(path="bloom/app.py", patch="patch")]
+    packet = object()
+
+    scout_target = LlmTarget(provider="gemini", model="gemini-2.5-flash")
+    scholar_target = LlmTarget(provider="gemini", model="gemini-2.5-pro")
+    scribe_target = LlmTarget(provider="gemini", model="gemini-2.5-flash")
+    llms = ReviewLlmTargets(
+        scout=scout_target,
+        scholar=scholar_target,
+        scribe=scribe_target,
+    )
+
+    monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
+    monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "main")
+    monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
+    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref: "mbase")
+    monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: changed_files)
+    monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
+    monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
+    monkeypatch.setattr(app_module, "build_review_packet", lambda **kwargs: packet)
+    monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
+    monkeypatch.setattr(
+        app_module,
+        "update_memory",
+        lambda repo_root, state, packet_obj, result: None,
+    )
+
+    created: list[tuple[str, str]] = []
+
+    def fake_create_provider_for_target(target: LlmTarget):
+        created.append((target.provider, target.model))
+        return object()
+
+    monkeypatch.setattr(
+        app_module,
+        "create_provider_for_target",
+        fake_create_provider_for_target,
+    )
+
+    run = run_review_job(
+        repo=tmp_path,
+        mode="branch",
+        llms=llms,
+    )
+
+    # scout and scribe share the same target, so provider creation is cached
+    assert created == [
+        ("gemini", "gemini-2.5-flash"),
+        ("gemini", "gemini-2.5-pro"),
+    ]
+    assert run.llms == llms
+    assert run.scout_target.model == "gemini-2.5-flash"
+    assert run.scholar_target.model == "gemini-2.5-pro"
+    assert run.scribe_target.model == "gemini-2.5-flash"
+
+
+def test_run_review_job_uses_default_llm_targets_when_not_provided(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.app as app_module
+
+    changed_files = [make_changed(path="bloom/app.py", patch="patch")]
+    packet = object()
+
+    monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
+    monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "main")
+    monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
+    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref: "mbase")
+    monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: changed_files)
+    monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
+    monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
+    monkeypatch.setattr(app_module, "build_review_packet", lambda **kwargs: packet)
+    monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
+    monkeypatch.setattr(
+        app_module,
+        "update_memory",
+        lambda repo_root, state, packet_obj, result: None,
+    )
+    monkeypatch.setattr(
+        app_module,
+        "create_provider_for_target",
+        lambda target: object(),
+    )
+
+    run = run_review_job(repo=tmp_path, mode="branch")
+
+    assert run.llms.scout == app_module._DEFAULT_LLM_TARGETS.scout
+    assert run.llms.scholar == app_module._DEFAULT_LLM_TARGETS.scholar
+    assert run.llms.scribe == app_module._DEFAULT_LLM_TARGETS.scribe

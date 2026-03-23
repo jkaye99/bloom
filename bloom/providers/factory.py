@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from bloom.models import LlmTarget
+
 from .base import ReviewerProvider
 from .errors import ProviderConfigError
 
@@ -41,4 +43,11 @@ def create_provider(
     raise ProviderConfigError(
         "Unsupported provider: "
         f"{provider}. Supported providers: gemini, ollama, openai_compatible"
+    )
+
+
+def create_provider_for_target(target: LlmTarget) -> ReviewerProvider:
+    return create_provider(
+        provider=target.provider,
+        model=target.model,
     )
