@@ -44,6 +44,7 @@ def make_packet() -> ReviewPacket:
                 change_origin="committed",
                 dependencies=["bloom/review.py"],
                 dependents=["bloom/cli.py"],
+                analysis_mode="skeleton",
                 component_score=6,
                 component_size=2,
                 risk_flags=["has_dependents", "high_component_score"],
@@ -68,6 +69,7 @@ def make_packet() -> ReviewPacket:
                 change_origin="staged",
                 dependencies=[],
                 dependents=[],
+                analysis_mode="raw_fallback",
                 component_score=2,
                 component_size=1,
                 risk_flags=[],
@@ -175,6 +177,7 @@ def test_build_scout_prompt_serializes_rich_impact_fields() -> None:
     assert app_impact["status"] == "M"
     assert app_impact["old_path"] is None
     assert app_impact["is_test_file"] is False
+    assert app_impact["analysis_mode"] == "skeleton"
     assert app_impact["risk_score"] == 7
     assert app_impact["review_focus_score"] == 8
     assert app_impact["component_score"] == 6
@@ -192,6 +195,7 @@ def test_build_scout_prompt_marks_test_files_explicitly() -> None:
     assert test_impact["path"] == "tests/test_app.py"
     assert test_impact["is_test_file"] is True
     assert test_impact["status"] == "M"
+    assert test_impact["analysis_mode"] == "raw_fallback"
 
 
 def test_build_scout_prompt_serializes_semantic_changes() -> None:

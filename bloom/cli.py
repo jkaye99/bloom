@@ -95,6 +95,17 @@ def main(argv: list[str] | None = None) -> None:
         default="review_llm_debug.json",
         help="Path to write scout/scholar intermediate outputs",
     )
+    parser.add_argument(
+        "--no-repo-aware-analysis-config",
+        dest="repo_aware_analysis_config",
+        action="store_false",
+        help=(
+            "Disable Bloom's conservative repo-aware Lorekeeper analysis config. "
+            "By default Bloom excludes common noisy roots like node_modules, dist, "
+            "build, target, .venv, and vendor when they exist."
+        ),
+    )
+    parser.set_defaults(repo_aware_analysis_config=True)
 
     args = parser.parse_args(argv)
 
@@ -112,6 +123,7 @@ def main(argv: list[str] | None = None) -> None:
             mode=args.mode,
             llms=llms,
             include_lockfiles=args.include_lockfiles,
+            repo_aware_analysis_config=args.repo_aware_analysis_config,
         )
     except ProviderError as exc:
         raise SystemExit(f"Provider error: {exc}") from exc

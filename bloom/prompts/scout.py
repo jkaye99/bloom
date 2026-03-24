@@ -38,6 +38,7 @@ def serialize_scout_impact(
         "status": changed_file.status if changed_file is not None else None,
         "old_path": changed_file.old_path if changed_file is not None else None,
         "is_test_file": is_probable_test_path(impact.path),
+        "analysis_mode": impact.analysis_mode,
         "risk_score": impact.risk_score,
         "risk_reasoning": impact.risk_reasoning,
         "review_focus_score": impact.review_focus_score,

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from bloom.analysis import lorekeeper_adapter
 from bloom.analysis.packet_builder import (
     _all_changes_annotation_only,
     build_review_packet,
@@ -45,8 +46,8 @@ class FakeGraph:
 def make_changed(
     *,
     path: str,
-    status: str = "M",
     patch: str | None = None,
+    status: str = "M",
     change_origin: str = "committed",
     old_path: str | None = None,
 ) -> ChangedFile:
@@ -59,23 +60,119 @@ def make_changed(
     )
 
 
-def test_build_review_packet_builds_impacts_neighbors_and_summary(
+def test_gather_rendered_context_uses_normalized_gather_results(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.analysis.packet_builder as packet_builder_module
+
+    skeletonized = SimpleNamespace(
+        path="service.py",
+        is_skeletonized=True,
+        items=[],
+        status="Skeletonized",
+    )
+    unsupported = SimpleNamespace(
+        path="notes.txt",
+        is_skeletonized=False,
+        items=[],
+        status="Unsupported",
+    )
+
+    gathered = lorekeeper_adapter.GatherResult(
+        files=[
+            lorekeeper_adapter.GatheredFile(
+                path="service.py",
+                content="def run():\n    pass\n",
+                skeleton=skeletonized,
+            ),
+            lorekeeper_adapter.GatheredFile(
+                path="notes.txt",
+                content="plain text body\n",
+                skeleton=unsupported,
+            ),
+            lorekeeper_adapter.GatheredFile(
+                path="broken.py",
+                content="raw content\n",
+                skeleton=None,
+            ),
+        ],
+        failed=[
+            lorekeeper_adapter.GatherFailure(
+                path="missing.py",
+                reason="File read failed: missing",
+            ),
+        ],
+        diagnostics=[
+            lorekeeper_adapter.GatherDiagnostic(
+                path="notes.txt",
+                message="Unsupported skeleton",
+            ),
+            lorekeeper_adapter.GatherDiagnostic(
+                path="broken.py",
+                message="Skeletonization failed: parse problem",
+            ),
+            lorekeeper_adapter.GatherDiagnostic(
+                path="missing.py",
+                message="File read failed: missing",
+            ),
+        ],
+    )
+
+    monkeypatch.setattr(
+        packet_builder_module.lorekeeper_adapter,
+        "gather_files",
+        lambda repo_root, files: gathered,
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "render_skeleton_prompt",
+        lambda skel: f"PROMPT:{skel.path}",
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "render_skeleton_compact",
+        lambda skel: f"COMPACT:{skel.path}",
+    )
+
+    rendered = packet_builder_module._gather_rendered_context(
+        tmp_path,
+        ["service.py", "notes.txt", "broken.py", "missing.py"],
+    )
+
+    assert rendered["service.py"] == ("PROMPT:service.py", "COMPACT:service.py", [], "skeleton")
+    assert rendered["notes.txt"] == (
+        "plain text body\n",
+        "plain text body\n",
+        ["Unsupported skeleton"],
+        "raw_fallback",
+    )
+    assert rendered["broken.py"] == (
+        "raw content\n",
+        "raw content\n",
+        ["Skeletonization failed: parse problem"],
+        "raw_fallback",
+    )
+    assert rendered["missing.py"] == (
+        None,
+        None,
+        ["File read failed: missing"],
+        "unavailable",
+    )
+
+
+def test_build_review_packet_constructs_impacts_neighbors_and_summary(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     import bloom.analysis.packet_builder as packet_builder_module
 
     changed_files = [
-        make_changed(
-            path="bloom/app.py",
-            patch="patch-app",
-            change_origin="committed",
-        ),
+        make_changed(path="bloom/app.py", patch="@@ app", change_origin="committed"),
         make_changed(
             path="bloom/providers/factory.py",
-            patch="patch-factory",
+            patch="@@ factory",
             change_origin="staged",
-            old_path="bloom/old_factory.py",
         ),
     ]
 
@@ -96,27 +193,57 @@ def test_build_review_packet_builds_impacts_neighbors_and_summary(
         dependencies={
             "bloom/app.py": ["bloom/review.py", "bloom/models.py"],
             "bloom/providers/factory.py": ["bloom/providers/base.py"],
-            "bloom/review.py": ["bloom/models.py"],
+            "bloom/review.py": [],
             "bloom/models.py": [],
+            "bloom/cli.py": [],
             "bloom/providers/base.py": [],
         },
         dependents={
             "bloom/app.py": ["bloom/cli.py"],
             "bloom/providers/factory.py": ["bloom/app.py"],
             "bloom/review.py": ["bloom/app.py"],
-            "bloom/models.py": ["bloom/app.py", "bloom/review.py"],
+            "bloom/models.py": ["bloom/app.py"],
+            "bloom/cli.py": [],
             "bloom/providers/base.py": ["bloom/providers/factory.py"],
         },
         components=components,
     )
 
-    monkeypatch.setattr(packet_builder_module, "list_project_files", lambda repo_root: ["dummy.py"])
-    monkeypatch.setattr(packet_builder_module, "build_dependency_graph", lambda repo_root, files: graph)
+    monkeypatch.setattr(
+        packet_builder_module,
+        "list_project_files",
+        lambda repo_root, analysis_config=None: ["dummy.py"],
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "build_dependency_graph",
+        lambda repo_root, files, analysis_config=None: graph,
+    )
 
-    def fake_safe_skeleton(repo_root: Path, rel: str):
-        return f"PROMPT:{rel}", f"COMPACT:{rel}", [f"note:{rel}"]
+    gathered_by_path = {
+        "bloom/app.py": ("PROMPT:bloom/app.py", "COMPACT:bloom/app.py", ["note:bloom/app.py"], "skeleton"),
+        "bloom/providers/factory.py": (
+            "PROMPT:bloom/providers/factory.py",
+            "COMPACT:bloom/providers/factory.py",
+            ["note:bloom/providers/factory.py"],
+            "raw_fallback",
+        ),
+        "bloom/review.py": ("PROMPT:bloom/review.py", "COMPACT:bloom/review.py", ["note:bloom/review.py"], "skeleton"),
+        "bloom/cli.py": ("PROMPT:bloom/cli.py", "COMPACT:bloom/cli.py", ["note:bloom/cli.py"], "skeleton"),
+        "bloom/models.py": ("PROMPT:bloom/models.py", "COMPACT:bloom/models.py", ["note:bloom/models.py"], "unavailable"),
+        "bloom/providers/base.py": (
+            "PROMPT:bloom/providers/base.py",
+            "COMPACT:bloom/providers/base.py",
+            ["note:bloom/providers/base.py"],
+            "raw_fallback",
+        ),
+    }
 
-    monkeypatch.setattr(packet_builder_module, "safe_skeleton", fake_safe_skeleton)
+    monkeypatch.setattr(
+        packet_builder_module,
+        "_gather_rendered_context",
+        lambda repo_root, paths: {path: gathered_by_path[path] for path in paths},
+    )
 
     def fake_risk_score_and_reasoning(path, deps, dependents, comp_score, comp_size):
         score = len(deps) + len(dependents) + (comp_score or 0)
@@ -169,6 +296,7 @@ def test_build_review_packet_builds_impacts_neighbors_and_summary(
     assert app_impact.dependents == ["bloom/cli.py"]
     assert app_impact.skeleton == "PROMPT:bloom/app.py"
     assert app_impact.compact_skeleton == "COMPACT:bloom/app.py"
+    assert app_impact.analysis_mode == "skeleton"
     assert app_impact.component_score == 7
     assert app_impact.component_size == 2
     assert app_impact.component_members == ["bloom/app.py", "bloom/review.py"]
@@ -183,6 +311,7 @@ def test_build_review_packet_builds_impacts_neighbors_and_summary(
     assert factory_impact.change_origin == "staged"
     assert factory_impact.dependencies == ["bloom/providers/base.py"]
     assert factory_impact.dependents == ["bloom/app.py"]
+    assert factory_impact.analysis_mode == "raw_fallback"
     assert factory_impact.component_score == 3
     assert factory_impact.component_size == 1
     assert factory_impact.component_members == ["bloom/providers/factory.py"]
@@ -192,26 +321,32 @@ def test_build_review_packet_builds_impacts_neighbors_and_summary(
 
     neighbor_paths = [n.path for n in packet.neighbors]
     assert neighbor_paths == [
-    "bloom/review.py",
-    "bloom/cli.py",
-    "bloom/models.py",
-    "bloom/providers/base.py",
-]
+        "bloom/review.py",
+        "bloom/cli.py",
+        "bloom/models.py",
+        "bloom/providers/base.py",
+    ]
 
     review_neighbor = packet.neighbors[0]
     assert review_neighbor.path == "bloom/review.py"
     assert review_neighbor.relation == "same_component"
     assert review_neighbor.compact_skeleton == "COMPACT:bloom/review.py"
+    assert review_neighbor.analysis_mode == "skeleton"
     assert review_neighbor.notes == ["[analysis] note:bloom/review.py"]
 
     cli_neighbor = packet.neighbors[1]
     assert cli_neighbor.path == "bloom/cli.py"
     assert cli_neighbor.relation == "dependent"
     assert cli_neighbor.compact_skeleton == "COMPACT:bloom/cli.py"
+    assert cli_neighbor.analysis_mode == "skeleton"
     assert cli_neighbor.notes == ["[analysis] note:bloom/cli.py"]
+
+    assert packet.neighbors[2].analysis_mode == "unavailable"
+    assert packet.neighbors[3].analysis_mode == "raw_fallback"
 
     assert "2 changed file entries analyzed in mode 'all'." in packet.summary
     assert "Origins: committed=1, staged=1." in packet.summary
+    assert "Changed-file analysis modes: skeleton=1, raw_fallback=1, unavailable=0." in packet.summary
     assert "2 files with semantic changes" in packet.summary
     assert "0 with decorator changes" in packet.summary
     assert "2 with analysis notes" in packet.summary
@@ -238,12 +373,20 @@ def test_build_review_packet_falls_back_to_empty_dependency_lists_on_graph_error
         fail_dependents_for={"bloom/app.py"},
     )
 
-    monkeypatch.setattr(packet_builder_module, "list_project_files", lambda repo_root: ["dummy.py"])
-    monkeypatch.setattr(packet_builder_module, "build_dependency_graph", lambda repo_root, files: graph)
     monkeypatch.setattr(
         packet_builder_module,
-        "safe_skeleton",
-        lambda repo_root, rel: ("PROMPT", "COMPACT", []),
+        "list_project_files",
+        lambda repo_root, analysis_config=None: ["dummy.py"],
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "build_dependency_graph",
+        lambda repo_root, files, analysis_config=None: graph,
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "_gather_rendered_context",
+        lambda repo_root, paths: {path: ("PROMPT", "COMPACT", [], "skeleton") for path in paths},
     )
     monkeypatch.setattr(
         packet_builder_module,
@@ -269,6 +412,7 @@ def test_build_review_packet_falls_back_to_empty_dependency_lists_on_graph_error
     assert len(packet.impacts) == 1
     assert packet.impacts[0].dependencies == []
     assert packet.impacts[0].dependents == []
+    assert packet.impacts[0].analysis_mode == "skeleton"
     assert packet.neighbors == []
 
 
@@ -290,12 +434,20 @@ def test_build_review_packet_limits_neighbors_to_max_neighbors(
         components=[],
     )
 
-    monkeypatch.setattr(packet_builder_module, "list_project_files", lambda repo_root: ["dummy.py"])
-    monkeypatch.setattr(packet_builder_module, "build_dependency_graph", lambda repo_root, files: graph)
     monkeypatch.setattr(
         packet_builder_module,
-        "safe_skeleton",
-        lambda repo_root, rel: (None, f"COMPACT:{rel}", []),
+        "list_project_files",
+        lambda repo_root, analysis_config=None: ["dummy.py"],
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "build_dependency_graph",
+        lambda repo_root, files, analysis_config=None: graph,
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "_gather_rendered_context",
+        lambda repo_root, paths: {path: (None, f"COMPACT:{path}", [], "skeleton") for path in paths},
     )
     monkeypatch.setattr(
         packet_builder_module,
@@ -320,6 +472,7 @@ def test_build_review_packet_limits_neighbors_to_max_neighbors(
 
     assert len(packet.neighbors) == packet_builder_module.MAX_NEIGHBORS
     assert [n.path for n in packet.neighbors] == [f"neighbor_{i}.py" for i in range(packet_builder_module.MAX_NEIGHBORS)]
+    assert all(n.analysis_mode == "skeleton" for n in packet.neighbors)
 
 
 def test_build_review_packet_handles_no_changed_files_summary_fields_via_empty_neighbors(
@@ -330,8 +483,16 @@ def test_build_review_packet_handles_no_changed_files_summary_fields_via_empty_n
 
     graph = FakeGraph()
 
-    monkeypatch.setattr(packet_builder_module, "list_project_files", lambda repo_root: [])
-    monkeypatch.setattr(packet_builder_module, "build_dependency_graph", lambda repo_root, files: graph)
+    monkeypatch.setattr(
+        packet_builder_module,
+        "list_project_files",
+        lambda repo_root, analysis_config=None: [],
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "build_dependency_graph",
+        lambda repo_root, files, analysis_config=None: graph,
+    )
 
     packet = build_review_packet(
         repo_root=tmp_path,
@@ -347,6 +508,7 @@ def test_build_review_packet_handles_no_changed_files_summary_fields_via_empty_n
     assert packet.summary == (
         "0 changed file entries analyzed in mode 'staged'. "
         "Origins: none. "
+        "Changed-file analysis modes: skeleton=0, raw_fallback=0, unavailable=0. "
         "0 files with semantic changes, "
         "0 with decorator changes, "
         "0 with analysis notes. "
@@ -382,12 +544,20 @@ def test_build_review_packet_notes_co_updated_dependents_and_dependencies(
         components=[],
     )
 
-    monkeypatch.setattr(packet_builder_module, "list_project_files", lambda repo_root: ["dummy.py"])
-    monkeypatch.setattr(packet_builder_module, "build_dependency_graph", lambda repo_root, files: graph)
     monkeypatch.setattr(
         packet_builder_module,
-        "safe_skeleton",
-        lambda repo_root, rel: (None, f"COMPACT:{rel}", []),
+        "list_project_files",
+        lambda repo_root, analysis_config=None: ["dummy.py"],
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "build_dependency_graph",
+        lambda repo_root, files, analysis_config=None: graph,
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "_gather_rendered_context",
+        lambda repo_root, paths: {path: (None, f"COMPACT:{path}", [], "raw_fallback") for path in paths},
     )
     monkeypatch.setattr(
         packet_builder_module,
@@ -427,6 +597,7 @@ def test_build_review_packet_notes_co_updated_dependents_and_dependencies(
     top_notes = impacts_by_path["top.py"].notes
     assert any("[context] 1 dependency also updated in this change set: middle.py." in n for n in top_notes)
     assert not any("dependent(s)" in n for n in top_notes)
+    assert all(impact.analysis_mode == "raw_fallback" for impact in impacts_by_path.values())
 
 
 def test_all_changes_annotation_only_returns_true_when_all_are_annotations() -> None:
@@ -488,12 +659,20 @@ def test_build_review_packet_adds_annotation_only_note_when_all_changes_are_anno
 
     graph = FakeGraph(dependencies={"bloom/skeletons.py": []}, dependents={"bloom/skeletons.py": []})
 
-    monkeypatch.setattr(packet_builder_module, "list_project_files", lambda repo_root: ["dummy.py"])
-    monkeypatch.setattr(packet_builder_module, "build_dependency_graph", lambda repo_root, files: graph)
     monkeypatch.setattr(
         packet_builder_module,
-        "safe_skeleton",
-        lambda repo_root, rel: (None, "COMPACT", []),
+        "list_project_files",
+        lambda repo_root, analysis_config=None: ["dummy.py"],
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "build_dependency_graph",
+        lambda repo_root, files, analysis_config=None: graph,
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "_gather_rendered_context",
+        lambda repo_root, paths: {path: (None, "COMPACT", [], "unavailable") for path in paths},
     )
     monkeypatch.setattr(
         packet_builder_module,
@@ -530,6 +709,7 @@ def test_build_review_packet_adds_annotation_only_note_when_all_changes_are_anno
     )
 
     notes = packet.impacts[0].notes
+    assert packet.impacts[0].analysis_mode == "unavailable"
     assert "[counter-evidence] All structural changes are type annotation additions only — no behavioral change." in notes
 
 
@@ -545,12 +725,20 @@ def test_build_review_packet_does_not_add_annotation_only_note_for_real_changes(
 
     graph = FakeGraph(dependencies={"bloom/skeletons.py": []}, dependents={"bloom/skeletons.py": []})
 
-    monkeypatch.setattr(packet_builder_module, "list_project_files", lambda repo_root: ["dummy.py"])
-    monkeypatch.setattr(packet_builder_module, "build_dependency_graph", lambda repo_root, files: graph)
     monkeypatch.setattr(
         packet_builder_module,
-        "safe_skeleton",
-        lambda repo_root, rel: (None, "COMPACT", []),
+        "list_project_files",
+        lambda repo_root, analysis_config=None: ["dummy.py"],
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "build_dependency_graph",
+        lambda repo_root, files, analysis_config=None: graph,
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "_gather_rendered_context",
+        lambda repo_root, paths: {path: (None, "COMPACT", [], "skeleton") for path in paths},
     )
     monkeypatch.setattr(
         packet_builder_module,
@@ -594,4 +782,5 @@ def test_build_review_packet_does_not_add_annotation_only_note_for_real_changes(
     )
 
     notes = packet.impacts[0].notes
+    assert packet.impacts[0].analysis_mode == "skeleton"
     assert not any("annotation" in n.lower() for n in notes)

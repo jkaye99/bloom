@@ -44,6 +44,7 @@ def serialize_file_impact(
         "dependents": impact.dependents,
         "skeleton": impact.skeleton,
         "compact_skeleton": impact.compact_skeleton,
+        "analysis_mode": impact.analysis_mode,
         "component_score": impact.component_score,
         "component_size": impact.component_size,
         "component_members": impact.component_members,
@@ -65,6 +66,7 @@ def serialize_scribe_priority_impact(impact: FileImpact) -> dict:
     return {
         "path": impact.path,
         "change_origin": impact.change_origin,
+        "analysis_mode": impact.analysis_mode,
         "risk_score": impact.risk_score,
         "risk_reasoning": impact.risk_reasoning,
         "review_focus_score": impact.review_focus_score,
@@ -91,6 +93,7 @@ def serialize_neighbor(neighbor: NeighborContext) -> dict:
         "path": neighbor.path,
         "relation": neighbor.relation,
         "compact_skeleton": neighbor.compact_skeleton,
+        "analysis_mode": neighbor.analysis_mode,
         "component_score": neighbor.component_score,
         "risk_flags": neighbor.risk_flags,
         "risk_score": neighbor.risk_score,

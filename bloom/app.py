@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from .analysis.lorekeeper_adapter import build_analysis_config
 from .analysis.packet_builder import build_review_packet
 from .git_tools import (
     GitError,
@@ -65,6 +66,7 @@ def run_review_job(
     mode: str = "all",
     llms: ReviewLlmTargets = _DEFAULT_LLM_TARGETS,
     include_lockfiles: bool = False,
+    repo_aware_analysis_config: bool = True,
 ) -> ReviewRun:
     repo_root = discover_repo_root(Path(repo))
     branch = current_branch(repo_root)
@@ -101,6 +103,10 @@ def run_review_job(
 
     memory_state = load_memory(repo_root)
     memory_summary = summarize_memory(memory_state)
+    analysis_config = build_analysis_config(
+        repo_root,
+        enabled=repo_aware_analysis_config,
+    )
 
     packet = build_review_packet(
         repo_root=repo_root,
@@ -109,6 +115,7 @@ def run_review_job(
         changed_files=changed_files,
         review_mode=mode,
         architectural_memory=memory_summary,
+        analysis_config=analysis_config,
     )
 
     provider_cache: dict[LlmTarget, ReviewerProvider] = {}

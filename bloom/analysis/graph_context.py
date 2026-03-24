@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-import lorekeeper
+from . import lorekeeper_adapter
 
 
 MAX_NEIGHBORS = 12
@@ -16,23 +16,29 @@ _RELATION_PRIORITY = {
 }
 
 
-def list_project_files(repo_root: Path) -> list[str]:
-    listing, _ = lorekeeper.list_project_files(str(repo_root))
-
-    seen: set[str] = set()
-    files: list[str] = []
-    for line in listing.splitlines():
-        path = line.strip()
-        if not path or path in seen:
-            continue
-        seen.add(path)
-        files.append(path)
-
-    return files
+def list_project_files(
+    repo_root: Path,
+    analysis_config: Any | None = None,
+) -> list[str]:
+    try:
+        return lorekeeper_adapter.list_project_files(
+            repo_root,
+            analysis_config=analysis_config,
+        )
+    except Exception:
+        return []
 
 
-def build_dependency_graph(repo_root: Path, files: list[str]) -> Any:
-    return lorekeeper.build_dependency_graph(str(repo_root), files)
+def build_dependency_graph(
+    repo_root: Path,
+    files: list[str],
+    analysis_config: Any | None = None,
+) -> Any:
+    return lorekeeper_adapter.build_dependency_graph(
+        repo_root,
+        files,
+        analysis_config=analysis_config,
+    )
 
 
 def component_map(graph: Any) -> dict[str, tuple[int, int, list[str]]]:

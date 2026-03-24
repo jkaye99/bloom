@@ -94,6 +94,7 @@ class FileImpact:
 
     skeleton: str | None = None
     compact_skeleton: str | None = None
+    analysis_mode: str = "unknown"
 
     component_score: int | None = None
     component_size: int | None = None
@@ -116,6 +117,7 @@ class NeighborContext:
     path: str
     relation: str
     compact_skeleton: str | None = None
+    analysis_mode: str = "unknown"
     component_score: int | None = None
 
     risk_flags: list[str] = field(default_factory=list)

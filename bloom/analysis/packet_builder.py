@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from pathlib import Path
+from typing import Any
 
 from bloom.models import ChangedFile, FileImpact, NeighborContext, ReviewPacket, SemanticChange
 
+from . import lorekeeper_adapter
 from .graph_context import (
     MAX_NEIGHBORS,
     build_dependency_graph,
@@ -18,7 +21,11 @@ from .scoring import (
     risk_score_and_reasoning,
 )
 from .semantic_diff import semantic_changes
-from .skeletons import safe_skeleton
+from .skeletons import (
+    render_skeleton_compact,
+    render_skeleton_prompt,
+    status_notes_for_skeleton,
+)
 
 
 def _all_changes_annotation_only(changes: list[SemanticChange]) -> bool:
@@ -66,6 +73,95 @@ def _top_risk_summary(impacts: list[FileImpact]) -> str:
     ) or "none"
 
 
+def _dedupe_notes(notes: list[str]) -> list[str]:
+    seen: set[str] = set()
+    deduped: list[str] = []
+
+    for note in notes:
+        if not note or note in seen:
+            continue
+        seen.add(note)
+        deduped.append(note)
+
+    return deduped
+
+
+def _notes_by_path(gathered: lorekeeper_adapter.GatherResult) -> dict[str, list[str]]:
+    notes: dict[str, list[str]] = defaultdict(list)
+
+    for diagnostic in gathered.diagnostics:
+        if diagnostic.path and diagnostic.message:
+            notes[diagnostic.path].append(diagnostic.message)
+
+    for failure in gathered.failed:
+        if failure.path and failure.reason:
+            notes[failure.path].append(failure.reason)
+
+    return notes
+
+
+def _render_gathered_files(
+    gathered: lorekeeper_adapter.GatherResult,
+) -> dict[str, tuple[str | None, str | None, list[str], str]]:
+    rendered: dict[str, tuple[str | None, str | None, list[str], str]] = {}
+    notes_lookup = _notes_by_path(gathered)
+
+    for gathered_file in gathered.files:
+        path = gathered_file.path
+        content = gathered_file.content
+        skeleton = gathered_file.skeleton
+
+        notes = list(notes_lookup.get(path, []))
+
+        if skeleton is not None and getattr(skeleton, "is_skeletonized", False):
+            prompt = render_skeleton_prompt(skeleton)
+            compact = render_skeleton_compact(skeleton)
+            analysis_mode = "skeleton"
+        else:
+            prompt = content
+            compact = content
+            notes.extend(status_notes_for_skeleton(skeleton))
+            analysis_mode = "raw_fallback" if content is not None else "unavailable"
+
+        rendered[path] = (prompt, compact, _dedupe_notes(notes), analysis_mode)
+
+    for failure in gathered.failed:
+        if failure.path in rendered:
+            continue
+
+        rendered[failure.path] = (
+            None,
+            None,
+            _dedupe_notes(list(notes_lookup.get(failure.path, []))),
+            "unavailable",
+        )
+
+    return rendered
+
+
+def _gather_rendered_context(
+    repo_root: Path,
+    paths: list[str],
+) -> dict[str, tuple[str | None, str | None, list[str], str]]:
+    if not paths:
+        return {}
+
+    try:
+        gathered = lorekeeper_adapter.gather_files(repo_root, paths)
+    except Exception as exc:
+        return {
+            path: (None, None, [f"Analysis gather failed: {exc}"], "unavailable")
+            for path in paths
+        }
+
+    rendered = _render_gathered_files(gathered)
+
+    for path in paths:
+        rendered.setdefault(path, (None, None, ["Analysis unavailable"], "unavailable"))
+
+    return rendered
+
+
 def build_review_packet(
     repo_root: Path,
     base_ref: str,
@@ -74,22 +170,29 @@ def build_review_packet(
     *,
     review_mode: str,
     architectural_memory: dict,
+    analysis_config: Any | None = None,
 ) -> ReviewPacket:
-    files = list_project_files(repo_root)
-    graph = build_dependency_graph(repo_root, files)
+    files = list_project_files(repo_root, analysis_config=analysis_config)
+    graph = build_dependency_graph(repo_root, files, analysis_config=analysis_config)
     comps = {
         member: component
         for component in graph.ranked_components(200)
         for member in component.members
     }
 
-    changed_paths_set = {cf.path for cf in changed_files}
+    changed_paths = [cf.path for cf in changed_files]
+    changed_rendered = _gather_rendered_context(repo_root, changed_paths)
+
+    changed_paths_set = set(changed_paths)
     impacts: list[FileImpact] = []
 
     for cf in changed_files:
         path = cf.path
-        skeleton, compact, skeleton_notes = safe_skeleton(repo_root, path)
-        notes = _prefix_notes("analysis", skeleton_notes)
+        skeleton, compact, gathered_notes, analysis_mode = changed_rendered.get(
+            path,
+            (None, None, ["Analysis unavailable"], "unavailable"),
+        )
+        notes = _prefix_notes("analysis", gathered_notes)
 
         try:
             deps = list(graph.dependencies_of(path))
@@ -166,6 +269,7 @@ def build_review_packet(
                 dependents=dependents,
                 skeleton=skeleton,
                 compact_skeleton=compact,
+                analysis_mode=analysis_mode,
                 component_score=comp_score,
                 component_size=comp_size,
                 component_members=members,
@@ -224,13 +328,21 @@ def build_review_packet(
 
     scored_neighbors.sort(key=lambda x: x[0])
 
-    for _, path, relation, risk_score, risk_reasoning, risk_flags, comp_score in scored_neighbors[:MAX_NEIGHBORS]:
-        _full, compact, raw_notes = safe_skeleton(repo_root, path)
+    top_neighbors = scored_neighbors[:MAX_NEIGHBORS]
+    neighbor_paths = [path for _, path, *_ in top_neighbors]
+    neighbor_rendered = _gather_rendered_context(repo_root, neighbor_paths)
+
+    for _, path, relation, risk_score, risk_reasoning, risk_flags, comp_score in top_neighbors:
+        _full, compact, raw_notes, analysis_mode = neighbor_rendered.get(
+            path,
+            (None, None, ["Analysis unavailable"], "unavailable"),
+        )
         neighbors.append(
             NeighborContext(
                 path=path,
                 relation=relation,
                 compact_skeleton=compact,
+                analysis_mode=analysis_mode,
                 component_score=comp_score,
                 risk_flags=risk_flags,
                 risk_score=risk_score,
@@ -243,9 +355,16 @@ def build_review_packet(
     for cf in changed_files:
         origin_counts[cf.change_origin] = origin_counts.get(cf.change_origin, 0) + 1
 
+    analysis_mode_counts = Counter(impact.analysis_mode for impact in impacts)
+
     origin_summary = ", ".join(
         f"{origin}={count}" for origin, count in sorted(origin_counts.items())
     ) or "none"
+
+    analysis_mode_summary = ", ".join(
+        f"{mode}={analysis_mode_counts.get(mode, 0)}"
+        for mode in ("skeleton", "raw_fallback", "unavailable")
+    )
 
     files_with_semantic_changes = sum(1 for impact in impacts if impact.semantic_changes)
     files_with_decorator_changes = sum(
@@ -261,6 +380,7 @@ def build_review_packet(
     summary = (
         f"{len(impacts)} changed file entries analyzed in mode '{review_mode}'. "
         f"Origins: {origin_summary}. "
+        f"Changed-file analysis modes: {analysis_mode_summary}. "
         f"{files_with_semantic_changes} files with semantic changes, "
         f"{files_with_decorator_changes} with decorator changes, "
         f"{files_with_notes} with analysis notes. "

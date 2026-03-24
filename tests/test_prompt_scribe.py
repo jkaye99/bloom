@@ -19,28 +19,28 @@ def make_packet(
     *,
     impacts: list[FileImpact] | None = None,
     changed_files: list[ChangedFile] | None = None,
-    architectural_memory: dict | None = None,
     review_mode: str = "branch",
+    architectural_memory: dict | None = None,
 ) -> ReviewPacket:
     default_changed = [
         ChangedFile(
             path="bloom/app.py",
             status="M",
-            patch="@@ -1,1 +1,1 @@\n+ provider=factory",
+            patch="@@ app patch",
             change_origin="committed",
             old_path=None,
         ),
         ChangedFile(
             path="bloom/providers/factory.py",
             status="A",
-            patch="@@ -1,1 +1,1 @@\n+ create_provider",
+            patch="@@ provider patch",
             change_origin="staged",
             old_path=None,
         ),
         ChangedFile(
             path="bloom/cli.py",
             status="M",
-            patch="@@ -1,1 +1,1 @@\n+ --provider",
+            patch="@@ cli patch",
             change_origin="unstaged",
             old_path=None,
         ),
@@ -50,6 +50,7 @@ def make_packet(
         FileImpact(
             path="bloom/app.py",
             change_origin="committed",
+            analysis_mode="skeleton",
             risk_score=7,
             risk_reasoning=["File has downstream consumers."],
             review_focus_score=8,
@@ -69,28 +70,21 @@ def make_packet(
         FileImpact(
             path="bloom/providers/factory.py",
             change_origin="staged",
+            analysis_mode="raw_fallback",
             risk_score=5,
-            risk_reasoning=["Factory key mismatch could fail at runtime."],
-            review_focus_score=6,
-            review_focus_reasons=["New structural item added."],
-            semantic_changes=[
-                SemanticChange(
-                    kind="item_added",
-                    item_kind="Function",
-                    item_name="create_provider",
-                    detail="new provider factory added",
-                    old_value=None,
-                    new_value="def create_provider(...): ...",
-                )
-            ],
+            risk_reasoning=["Provider routing changed."],
+            review_focus_score=7,
+            review_focus_reasons=["Selection boundary changed."],
+            semantic_changes=[],
             notes=["New provider selection boundary."],
         ),
         FileImpact(
             path="bloom/cli.py",
             change_origin="unstaged",
+            analysis_mode="unavailable",
             risk_score=2,
             risk_reasoning=[],
-            review_focus_score=3,
+            review_focus_score=2,
             review_focus_reasons=[],
             semantic_changes=[],
             notes=[],
@@ -98,20 +92,20 @@ def make_packet(
     ]
 
     return ReviewPacket(
-        repo_root=".",
+        repo_root="/tmp/repo",
         base_ref="main",
         merge_base="abc123",
         review_mode=review_mode,
-        architectural_memory=architectural_memory or {"runs": 4, "known_hotspots": []},
-        changed_files=changed_files if changed_files is not None else default_changed,
-        impacts=impacts if impacts is not None else default_impacts,
+        architectural_memory=architectural_memory or {"runs": 1},
+        changed_files=changed_files or default_changed,
+        impacts=impacts or default_impacts,
         neighbors=[],
         summary="Packet summary",
     )
 
 
-def _scout(priority_files: list[dict] | None = None) -> dict:
-    return {"priority_files": priority_files or [], "summary": "Scout summary"}
+def _scout() -> dict:
+    return {"priority_files": [], "summary": "Scout summary"}
 
 
 def _scholar(notes: list[dict] | None = None) -> dict:
@@ -303,6 +297,7 @@ def test_build_scribe_prompt_serializes_priority_impact_fields() -> None:
     impact = payload["priority_impacts"][0]
     assert impact["path"] == "bloom/app.py"
     assert impact["change_origin"] == "committed"
+    assert impact["analysis_mode"] == "skeleton"
     assert impact["risk_score"] == 7
     assert impact["risk_reasoning"] == ["File has downstream consumers."]
     assert impact["review_focus_score"] == 8
@@ -333,6 +328,7 @@ def test_build_scribe_prompt_serializes_tuple_and_none_semantic_values() -> None
         FileImpact(
             path="bloom/api.py",
             change_origin="committed",
+            analysis_mode="raw_fallback",
             semantic_changes=[
                 SemanticChange(
                     kind="decorator_changed",
@@ -370,6 +366,7 @@ def test_build_scribe_prompt_serializes_tuple_and_none_semantic_values() -> None
     )
     changes = payload["priority_impacts"][0]["semantic_changes"]
 
+    assert payload["priority_impacts"][0]["analysis_mode"] == "raw_fallback"
     assert changes[0]["old_value"] == ["@cached"]
     assert changes[0]["new_value"] == ["@login_required"]
     assert changes[1]["old_value"] is None
