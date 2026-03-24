@@ -19,15 +19,19 @@ def test_max_neighbors_constant_is_expected() -> None:
     assert MAX_NEIGHBORS == 12
 
 
-def test_list_project_files_splits_and_strips_lines(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_list_project_files_delegates_to_adapter(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     import bloom.analysis.graph_context as graph_context_module
 
-    def fake_list_project_files(repo_root: str):
-        assert repo_root == str(tmp_path)
-        return ("a.py\n\n  b.py  \n c.py \n", 3)
+    def fake_list_project_files(repo_root: Path, analysis_config=None):
+        assert repo_root == tmp_path
+        assert analysis_config is None
+        return ["a.py", "b.py", "c.py"]
 
     monkeypatch.setattr(
-        graph_context_module.lorekeeper,
+        graph_context_module.lorekeeper_adapter,
         "list_project_files",
         fake_list_project_files,
     )
@@ -37,23 +41,97 @@ def test_list_project_files_splits_and_strips_lines(monkeypatch: pytest.MonkeyPa
     assert files == ["a.py", "b.py", "c.py"]
 
 
-def test_build_dependency_graph_delegates_to_lorekeeper(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_list_project_files_passes_analysis_config_to_adapter(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.analysis.graph_context as graph_context_module
+
+    config = object()
+
+    def fake_list_project_files(repo_root: Path, analysis_config=None):
+        assert repo_root == tmp_path
+        assert analysis_config is config
+        return ["src/app.py"]
+
+    monkeypatch.setattr(
+        graph_context_module.lorekeeper_adapter,
+        "list_project_files",
+        fake_list_project_files,
+    )
+
+    files = list_project_files(tmp_path, analysis_config=config)
+
+    assert files == ["src/app.py"]
+
+
+def test_list_project_files_returns_empty_on_adapter_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.analysis.graph_context as graph_context_module
+
+    def fake_list_project_files(repo_root: Path, analysis_config=None):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(
+        graph_context_module.lorekeeper_adapter,
+        "list_project_files",
+        fake_list_project_files,
+    )
+
+    files = list_project_files(tmp_path)
+
+    assert files == []
+
+
+def test_build_dependency_graph_delegates_to_adapter(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     import bloom.analysis.graph_context as graph_context_module
 
     fake_graph = object()
 
-    def fake_build_dependency_graph(repo_root: str, files: list[str]):
-        assert repo_root == str(tmp_path)
+    def fake_build_dependency_graph(repo_root: Path, files: list[str], analysis_config=None):
+        assert repo_root == tmp_path
         assert files == ["a.py", "b.py"]
+        assert analysis_config is None
         return fake_graph
 
     monkeypatch.setattr(
-        graph_context_module.lorekeeper,
+        graph_context_module.lorekeeper_adapter,
         "build_dependency_graph",
         fake_build_dependency_graph,
     )
 
     graph = build_dependency_graph(tmp_path, ["a.py", "b.py"])
+
+    assert graph is fake_graph
+
+
+def test_build_dependency_graph_passes_analysis_config_to_adapter(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.analysis.graph_context as graph_context_module
+
+    fake_graph = object()
+    config = object()
+
+    def fake_build_dependency_graph(repo_root: Path, files: list[str], analysis_config=None):
+        assert repo_root == tmp_path
+        assert files == ["a.py", "b.py"]
+        assert analysis_config is config
+        return fake_graph
+
+    monkeypatch.setattr(
+        graph_context_module.lorekeeper_adapter,
+        "build_dependency_graph",
+        fake_build_dependency_graph,
+    )
+
+    graph = build_dependency_graph(tmp_path, ["a.py", "b.py"], analysis_config=config)
 
     assert graph is fake_graph
 

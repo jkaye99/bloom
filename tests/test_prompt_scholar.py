@@ -41,6 +41,7 @@ def make_packet(
             dependents=["bloom/cli.py"],
             skeleton="PROMPT:bloom/app.py",
             compact_skeleton="COMPACT:bloom/app.py",
+            analysis_mode="skeleton",
             component_score=7,
             component_size=2,
             component_members=["bloom/app.py", "bloom/review.py"],
@@ -68,6 +69,7 @@ def make_packet(
             path="bloom/models.py",
             relation="dependency",
             compact_skeleton="COMPACT:bloom/models.py",
+            analysis_mode="raw_fallback",
             component_score=4,
             risk_flags=["central_file"],
             risk_score=3,
@@ -82,7 +84,7 @@ def make_packet(
         merge_base="abc123",
         review_mode=review_mode,
         architectural_memory=architectural_memory or {"runs": 2},
-        changed_files=changed_files or default_changed,
+        changed_files=changed_files if changed_files is not None else default_changed,
         impacts=impacts if impacts is not None else default_impacts,
         neighbors=neighbors if neighbors is not None else default_neighbors,
         summary="1 changed file entry analyzed.",
@@ -268,6 +270,7 @@ def test_build_scholar_prompt_serializes_rich_impact_fields() -> None:
     assert impact["dependents"] == ["bloom/cli.py"]
     assert impact["skeleton"] == "PROMPT:bloom/app.py"
     assert impact["compact_skeleton"] == "COMPACT:bloom/app.py"
+    assert impact["analysis_mode"] == "skeleton"
     assert impact["component_score"] == 7
     assert impact["component_size"] == 2
     assert impact["component_members"] == ["bloom/app.py", "bloom/review.py"]
@@ -299,6 +302,7 @@ def test_build_scholar_prompt_serializes_tuple_and_none_semantic_values() -> Non
         FileImpact(
             path="bloom/api.py",
             change_origin="committed",
+            analysis_mode="raw_fallback",
             semantic_changes=[
                 SemanticChange(
                     kind="decorator_changed",
@@ -323,6 +327,7 @@ def test_build_scholar_prompt_serializes_tuple_and_none_semantic_values() -> Non
     payload = _extract_payload(packet, [("bloom/api.py", "committed")])
     changes = payload["impacts"][0]["semantic_changes"]
 
+    assert payload["impacts"][0]["analysis_mode"] == "raw_fallback"
     assert changes[0]["old_value"] == ["@cached"]
     assert changes[0]["new_value"] == ["@login_required"]
     assert changes[1]["old_value"] is None
@@ -339,6 +344,7 @@ def test_build_scholar_prompt_serializes_neighbors() -> None:
             "path": "bloom/models.py",
             "relation": "dependency",
             "compact_skeleton": "COMPACT:bloom/models.py",
+            "analysis_mode": "raw_fallback",
             "component_score": 4,
             "risk_flags": ["central_file"],
             "risk_score": 3,

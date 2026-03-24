@@ -9,6 +9,8 @@ from bloom.analysis.skeletons import (
     item_decorator_map,
     item_map,
     read_file,
+    render_skeleton_compact,
+    render_skeleton_prompt,
     safe_skeleton,
     safe_skeleton_from_content,
     skeleton_status_name,
@@ -22,21 +24,13 @@ class FakeSkeleton:
         *,
         is_skeletonized: bool,
         status: str | None = None,
-        prompt_string: str = "",
-        compact_string: str = "",
+        path: str = "file.py",
         items: list[object] | None = None,
     ) -> None:
         self.is_skeletonized = is_skeletonized
         self.status = status
-        self._prompt_string = prompt_string
-        self._compact_string = compact_string
+        self.path = path
         self.items = items or []
-
-    def to_prompt_string(self) -> str:
-        return self._prompt_string
-
-    def to_compact_string(self) -> str:
-        return self._compact_string
 
 
 def test_read_file_reads_text_with_replacement(tmp_path: Path) -> None:
@@ -93,7 +87,7 @@ def test_safe_skeleton_from_content_returns_skeleton_when_supported(
         assert content == "print('hi')"
         return fake
 
-    monkeypatch.setattr(skeletons_module.lorekeeper, "skeletonize", fake_skeletonize)
+    monkeypatch.setattr(skeletons_module.lorekeeper_adapter, "skeletonize", fake_skeletonize)
 
     result = safe_skeleton_from_content("file.py", "print('hi')")
     assert result is fake
@@ -109,7 +103,7 @@ def test_safe_skeleton_from_content_preserves_non_skeletonized_result(
     def fake_skeletonize(path: str, content: str) -> FakeSkeleton:
         return fake
 
-    monkeypatch.setattr(skeletons_module.lorekeeper, "skeletonize", fake_skeletonize)
+    monkeypatch.setattr(skeletons_module.lorekeeper_adapter, "skeletonize", fake_skeletonize)
 
     result = safe_skeleton_from_content("file.py", "print('hi')")
     assert result is fake
@@ -123,10 +117,63 @@ def test_safe_skeleton_from_content_returns_none_on_exception(
     def fake_skeletonize(path: str, content: str):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(skeletons_module.lorekeeper, "skeletonize", fake_skeletonize)
+    monkeypatch.setattr(skeletons_module.lorekeeper_adapter, "skeletonize", fake_skeletonize)
 
     result = safe_skeleton_from_content("file.py", "print('hi')")
     assert result is None
+
+
+def test_render_skeleton_prompt_formats_methods() -> None:
+    skel = FakeSkeleton(
+        is_skeletonized=True,
+        status="Skeletonized",
+        path="service.py",
+        items=[
+            SimpleNamespace(
+                kind="Class",
+                name="Service",
+                signature="class Service(Base): ...",
+                methods=["def run(self): ...", "def stop(self): ..."],
+            ),
+            SimpleNamespace(
+                kind="Function",
+                name="helper",
+                signature="def helper(): ...",
+                methods=[],
+            ),
+        ],
+    )
+
+    rendered = render_skeleton_prompt(skel)
+
+    assert rendered == (
+        "// [SKETCH] Architectural skeleton of service.py (implementation hidden)\n"
+        "class Service(Base): ...:\n"
+        "    def run(self): ...\n"
+        "    def stop(self): ...\n"
+        "def helper(): ...\n"
+    )
+
+
+def test_render_skeleton_compact_groups_by_kind() -> None:
+    skel = FakeSkeleton(
+        is_skeletonized=True,
+        status="Skeletonized",
+        path="service.py",
+        items=[
+            SimpleNamespace(kind="Function", name="run", signature="def run(): ...", methods=[]),
+            SimpleNamespace(kind="Class", name="Service", signature="class Service: ...", methods=[]),
+            SimpleNamespace(kind="Function", name="helper", signature="def helper(): ...", methods=[]),
+        ],
+    )
+
+    rendered = render_skeleton_compact(skel)
+
+    assert rendered == (
+        "// [COMPACT] service.py\n"
+        "//   class:   Service\n"
+        "//   fn:      run, helper\n"
+    )
 
 
 def test_safe_skeleton_returns_missing_file_message(tmp_path: Path) -> None:
@@ -137,7 +184,7 @@ def test_safe_skeleton_returns_missing_file_message(tmp_path: Path) -> None:
     assert notes == ["File missing"]
 
 
-def test_safe_skeleton_returns_prompt_and_compact_strings(
+def test_safe_skeleton_returns_rendered_prompt_and_compact_strings(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -152,41 +199,54 @@ def test_safe_skeleton_returns_prompt_and_compact_strings(
         return FakeSkeleton(
             is_skeletonized=True,
             status="Skeletonized",
-            prompt_string="PROMPT",
-            compact_string="COMPACT",
+            path=full_path,
+            items=[
+                SimpleNamespace(
+                    kind="Function",
+                    name="run",
+                    signature="def run(): ...",
+                    methods=[],
+                )
+            ],
         )
 
-    monkeypatch.setattr(skeletons_module.lorekeeper, "skeletonize", fake_skeletonize)
+    monkeypatch.setattr(skeletons_module.lorekeeper_adapter, "skeletonize", fake_skeletonize)
 
     prompt, compact, notes = safe_skeleton(tmp_path, "file.py")
 
-    assert prompt == "PROMPT"
-    assert compact == "COMPACT"
+    assert prompt == (
+        f"// [SKETCH] Architectural skeleton of {path} (implementation hidden)\n"
+        "def run(): ...\n"
+    )
+    assert compact == (
+        f"// [COMPACT] {path}\n"
+        "//   fn:      run\n"
+    )
     assert notes == []
 
 
-def test_safe_skeleton_returns_unsupported_message_when_not_skeletonized(
+def test_safe_skeleton_returns_raw_content_for_unsupported_files(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import bloom.analysis.skeletons as skeletons_module
 
-    path = tmp_path / "file.py"
-    path.write_text("print('hi')", encoding="utf-8")
+    path = tmp_path / "file.js"
+    path.write_text("console.log('hi');\n", encoding="utf-8")
 
     def fake_skeletonize(full_path: str, content: str) -> FakeSkeleton:
-        return FakeSkeleton(is_skeletonized=False, status="Unsupported")
+        return FakeSkeleton(is_skeletonized=False, status="Unsupported", path=full_path)
 
-    monkeypatch.setattr(skeletons_module.lorekeeper, "skeletonize", fake_skeletonize)
+    monkeypatch.setattr(skeletons_module.lorekeeper_adapter, "skeletonize", fake_skeletonize)
 
-    prompt, compact, notes = safe_skeleton(tmp_path, "file.py")
+    prompt, compact, notes = safe_skeleton(tmp_path, "file.js")
 
-    assert prompt is None
-    assert compact is None
+    assert prompt == "console.log('hi');\n"
+    assert compact == "console.log('hi');\n"
     assert notes == ["Unsupported skeleton"]
 
 
-def test_safe_skeleton_returns_parse_failed_message(
+def test_safe_skeleton_returns_raw_content_for_parse_failed_files(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -196,18 +256,18 @@ def test_safe_skeleton_returns_parse_failed_message(
     path.write_text("print('hi')", encoding="utf-8")
 
     def fake_skeletonize(full_path: str, content: str) -> FakeSkeleton:
-        return FakeSkeleton(is_skeletonized=False, status="ParseFailed")
+        return FakeSkeleton(is_skeletonized=False, status="ParseFailed", path=full_path)
 
-    monkeypatch.setattr(skeletons_module.lorekeeper, "skeletonize", fake_skeletonize)
+    monkeypatch.setattr(skeletons_module.lorekeeper_adapter, "skeletonize", fake_skeletonize)
 
     prompt, compact, notes = safe_skeleton(tmp_path, "file.py")
 
-    assert prompt is None
-    assert compact is None
+    assert prompt == "print('hi')"
+    assert compact == "print('hi')"
     assert notes == ["Skeleton parse failed"]
 
 
-def test_safe_skeleton_returns_no_items_message(
+def test_safe_skeleton_returns_raw_content_for_no_items_files(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -217,14 +277,14 @@ def test_safe_skeleton_returns_no_items_message(
     path.write_text("", encoding="utf-8")
 
     def fake_skeletonize(full_path: str, content: str) -> FakeSkeleton:
-        return FakeSkeleton(is_skeletonized=False, status="NoItems")
+        return FakeSkeleton(is_skeletonized=False, status="NoItems", path=full_path)
 
-    monkeypatch.setattr(skeletons_module.lorekeeper, "skeletonize", fake_skeletonize)
+    monkeypatch.setattr(skeletons_module.lorekeeper_adapter, "skeletonize", fake_skeletonize)
 
     prompt, compact, notes = safe_skeleton(tmp_path, "file.py")
 
-    assert prompt is None
-    assert compact is None
+    assert prompt == ""
+    assert compact == ""
     assert notes == ["No structural items found"]
 
 
@@ -240,7 +300,7 @@ def test_safe_skeleton_returns_exception_message_on_error(
     def fake_skeletonize(full_path: str, content: str):
         raise RuntimeError("skeleton failed")
 
-    monkeypatch.setattr(skeletons_module.lorekeeper, "skeletonize", fake_skeletonize)
+    monkeypatch.setattr(skeletons_module.lorekeeper_adapter, "skeletonize", fake_skeletonize)
 
     prompt, compact, notes = safe_skeleton(tmp_path, "file.py")
 
@@ -258,8 +318,8 @@ def test_item_map_returns_kind_name_to_signature_mapping() -> None:
         is_skeletonized=True,
         status="Skeletonized",
         items=[
-            SimpleNamespace(kind="Function", name="run", signature="fn run()"),
-            SimpleNamespace(kind="Class", name="Config", signature="class Config: ..."),
+            SimpleNamespace(kind="Function", name="run", qualified_name=None, signature="fn run()"),
+            SimpleNamespace(kind="Class", name="Config", qualified_name=None, signature="class Config: ..."),
         ],
     )
 
@@ -271,13 +331,62 @@ def test_item_map_returns_kind_name_to_signature_mapping() -> None:
     }
 
 
+def test_item_map_prefers_qualified_name_when_available() -> None:
+    skel = FakeSkeleton(
+        is_skeletonized=True,
+        status="Skeletonized",
+        items=[
+            SimpleNamespace(
+                kind="Function",
+                name="run",
+                qualified_name="Service.run",
+                signature="def run(self): ...",
+            ),
+        ],
+    )
+
+    mapping = item_map(skel)
+
+    assert mapping == {
+        ("Function", "Service.run"): "def run(self): ...",
+    }
+
+
+def test_item_map_uses_qualified_name_to_avoid_collisions() -> None:
+    skel = FakeSkeleton(
+        is_skeletonized=True,
+        status="Skeletonized",
+        items=[
+            SimpleNamespace(
+                kind="Function",
+                name="run",
+                qualified_name="Service.run",
+                signature="def run(self): ...",
+            ),
+            SimpleNamespace(
+                kind="Function",
+                name="run",
+                qualified_name="Worker.run",
+                signature="def run(self): ...",
+            ),
+        ],
+    )
+
+    mapping = item_map(skel)
+
+    assert mapping == {
+        ("Function", "Service.run"): "def run(self): ...",
+        ("Function", "Worker.run"): "def run(self): ...",
+    }
+
+
 def test_item_map_overwrites_duplicate_keys_with_last_signature() -> None:
     skel = FakeSkeleton(
         is_skeletonized=True,
         status="Skeletonized",
         items=[
-            SimpleNamespace(kind="Function", name="run", signature="fn run_old()"),
-            SimpleNamespace(kind="Function", name="run", signature="fn run_new()"),
+            SimpleNamespace(kind="Function", name="run", qualified_name=None, signature="fn run_old()"),
+            SimpleNamespace(kind="Function", name="run", qualified_name=None, signature="fn run_new()"),
         ],
     )
 
@@ -300,9 +409,10 @@ def test_item_decorator_map_returns_kind_name_to_decorator_tuple_mapping() -> No
             SimpleNamespace(
                 kind="Function",
                 name="endpoint",
+                qualified_name=None,
                 decorators=["@login_required", "@cached(ttl=60)"],
             ),
-            SimpleNamespace(kind="Function", name="helper", decorators=[]),
+            SimpleNamespace(kind="Function", name="helper", qualified_name=None, decorators=[]),
         ],
     )
 
@@ -314,13 +424,34 @@ def test_item_decorator_map_returns_kind_name_to_decorator_tuple_mapping() -> No
     }
 
 
+def test_item_decorator_map_prefers_qualified_name_when_available() -> None:
+    skel = FakeSkeleton(
+        is_skeletonized=True,
+        status="Skeletonized",
+        items=[
+            SimpleNamespace(
+                kind="Function",
+                name="run",
+                qualified_name="Service.run",
+                decorators=["@cached(ttl=60)"],
+            ),
+        ],
+    )
+
+    mapping = item_decorator_map(skel)
+
+    assert mapping == {
+        ("Function", "Service.run"): ("@cached(ttl=60)",),
+    }
+
+
 def test_item_decorator_map_overwrites_duplicate_keys_with_last_decorators() -> None:
     skel = FakeSkeleton(
         is_skeletonized=True,
         status="Skeletonized",
         items=[
-            SimpleNamespace(kind="Function", name="run", decorators=["@old"]),
-            SimpleNamespace(kind="Function", name="run", decorators=["@new"]),
+            SimpleNamespace(kind="Function", name="run", qualified_name=None, decorators=["@old"]),
+            SimpleNamespace(kind="Function", name="run", qualified_name=None, decorators=["@new"]),
         ],
     )
 

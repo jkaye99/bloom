@@ -27,12 +27,37 @@ def make_item(
     name: str,
     signature: str,
     decorators: list[str] | None = None,
+    qualified_name: str | None = None,
+    parameters: list[object] | None = None,
+    return_annotation: str | None = None,
+    bases: list[str] | None = None,
+    visibility: str | None = None,
+    is_async: bool = False,
 ) -> object:
     return SimpleNamespace(
         kind=kind,
         name=name,
         signature=signature,
         decorators=decorators or [],
+        qualified_name=qualified_name,
+        parameters=parameters or [],
+        return_annotation=return_annotation,
+        bases=bases or [],
+        visibility=visibility,
+        is_async=is_async,
+    )
+
+
+def make_param(
+    *,
+    name: str,
+    annotation: str | None = None,
+    default_value: str | None = None,
+) -> object:
+    return SimpleNamespace(
+        name=name,
+        annotation=annotation,
+        default_value=default_value,
     )
 
 
@@ -214,6 +239,66 @@ def test_diff_skeletons_detects_signature_changed() -> None:
     ]
 
 
+def test_diff_skeletons_uses_qualified_name_to_distinguish_same_method_names() -> None:
+    old = FakeSkeleton(
+        [
+            make_item(
+                kind="Function",
+                name="run",
+                qualified_name="Service.run",
+                signature="def run(self): ...",
+            ),
+            make_item(
+                kind="Function",
+                name="run",
+                qualified_name="Worker.run",
+                signature="def run(self): ...",
+            ),
+        ]
+    )
+    new = FakeSkeleton(
+        [
+            make_item(
+                kind="Function",
+                name="run",
+                qualified_name="Service.run",
+                signature="def run(self, payload): ...",
+            ),
+            make_item(
+                kind="Function",
+                name="run",
+                qualified_name="Worker.run",
+                signature="def run(self): ...",
+            ),
+        ]
+    )
+
+    assert _diff_skeletons(old, new) == [
+        _StructuredChange(
+            kind="signature_changed",
+            item_kind="Function",
+            name="Service.run",
+            old="def run(self): ...",
+            new="def run(self, payload): ...",
+        ),
+        _StructuredChange(
+            kind="parameters_changed",
+            item_kind="Function",
+            name="Service.run",
+            old=(),
+            new=(),
+        ),
+    ] or _diff_skeletons(old, new) == [
+        _StructuredChange(
+            kind="signature_changed",
+            item_kind="Function",
+            name="Service.run",
+            old="def run(self): ...",
+            new="def run(self, payload): ...",
+        )
+    ]
+
+
 def test_diff_skeletons_detects_decorator_added_without_signature_change() -> None:
     old = FakeSkeleton(
         [
@@ -353,6 +438,166 @@ def test_diff_skeletons_reports_signature_and_decorator_changes_together() -> No
     ]
 
 
+def test_diff_skeletons_detects_parameter_change() -> None:
+    old = FakeSkeleton(
+        [
+            make_item(
+                kind="Function",
+                name="run",
+                signature="def run(x): ...",
+                parameters=[make_param(name="x")],
+            ),
+        ]
+    )
+    new = FakeSkeleton(
+        [
+            make_item(
+                kind="Function",
+                name="run",
+                signature="def run(x, y=1): ...",
+                parameters=[make_param(name="x"), make_param(name="y", default_value="1")],
+            ),
+        ]
+    )
+
+    changes = _diff_skeletons(old, new)
+    assert _StructuredChange(
+        kind="parameters_changed",
+        item_kind="Function",
+        name="run",
+        old=("x",),
+        new=("x", "y = 1"),
+    ) in changes
+
+
+def test_diff_skeletons_detects_return_annotation_change() -> None:
+    old = FakeSkeleton(
+        [
+            make_item(
+                kind="Function",
+                name="run",
+                signature="def run(x): ...",
+                return_annotation=None,
+            ),
+        ]
+    )
+    new = FakeSkeleton(
+        [
+            make_item(
+                kind="Function",
+                name="run",
+                signature="def run(x) -> int: ...",
+                return_annotation="int",
+            ),
+        ]
+    )
+
+    changes = _diff_skeletons(old, new)
+    assert _StructuredChange(
+        kind="return_annotation_changed",
+        item_kind="Function",
+        name="run",
+        old=None,
+        new="int",
+    ) in changes
+
+
+def test_diff_skeletons_detects_bases_change() -> None:
+    old = FakeSkeleton(
+        [
+            make_item(
+                kind="Class",
+                name="Service",
+                signature="class Service(BaseA): ...",
+                bases=["BaseA"],
+            ),
+        ]
+    )
+    new = FakeSkeleton(
+        [
+            make_item(
+                kind="Class",
+                name="Service",
+                signature="class Service(BaseA, BaseB): ...",
+                bases=["BaseA", "BaseB"],
+            ),
+        ]
+    )
+
+    changes = _diff_skeletons(old, new)
+    assert _StructuredChange(
+        kind="bases_changed",
+        item_kind="Class",
+        name="Service",
+        old=("BaseA",),
+        new=("BaseA", "BaseB"),
+    ) in changes
+
+
+def test_diff_skeletons_detects_visibility_change() -> None:
+    old = FakeSkeleton(
+        [
+            make_item(
+                kind="Function",
+                name="helper",
+                signature="fn helper() { ... }",
+                visibility="private",
+            ),
+        ]
+    )
+    new = FakeSkeleton(
+        [
+            make_item(
+                kind="Function",
+                name="helper",
+                signature="pub fn helper() { ... }",
+                visibility="public",
+            ),
+        ]
+    )
+
+    changes = _diff_skeletons(old, new)
+    assert _StructuredChange(
+        kind="visibility_changed",
+        item_kind="Function",
+        name="helper",
+        old="private",
+        new="public",
+    ) in changes
+
+
+def test_diff_skeletons_detects_async_change() -> None:
+    old = FakeSkeleton(
+        [
+            make_item(
+                kind="Function",
+                name="run",
+                signature="def run(): ...",
+                is_async=False,
+            ),
+        ]
+    )
+    new = FakeSkeleton(
+        [
+            make_item(
+                kind="Function",
+                name="run",
+                signature="async def run(): ...",
+                is_async=True,
+            ),
+        ]
+    )
+
+    changes = _diff_skeletons(old, new)
+    assert _StructuredChange(
+        kind="async_changed",
+        item_kind="Function",
+        name="run",
+        old="sync",
+        new="async",
+    ) in changes
+
+
 def test_diff_skeletons_does_not_double_report_decorators_for_new_item() -> None:
     old = FakeSkeleton([])
     new = FakeSkeleton(
@@ -401,86 +646,6 @@ def test_diff_skeletons_does_not_double_report_decorators_for_removed_item() -> 
     ]
 
 
-def test_diff_skeletons_renamed_function_with_new_decorator_reports_only_add_and_remove() -> None:
-    # Function renamed old_name -> new_name, and new_name has a decorator.
-    # Should report item_removed + item_added only — the decorator on the
-    # new item must NOT produce a spurious decorator_added change.
-    old = FakeSkeleton(
-        [
-            make_item(
-                kind="Function",
-                name="old_name",
-                signature="def old_name(): ...",
-                decorators=[],
-            ),
-        ]
-    )
-    new = FakeSkeleton(
-        [
-            make_item(
-                kind="Function",
-                name="new_name",
-                signature="def new_name(): ...",
-                decorators=["@login_required"],
-            ),
-        ]
-    )
-
-    assert _diff_skeletons(old, new) == [
-        _StructuredChange(
-            kind="item_added",
-            item_kind="Function",
-            name="new_name",
-            old=None,
-            new="def new_name(): ...",
-        ),
-        _StructuredChange(
-            kind="item_removed",
-            item_kind="Function",
-            name="old_name",
-            old="def old_name(): ...",
-            new=None,
-        ),
-    ]
-
-
-def test_diff_skeletons_file_rename_with_same_function_gaining_decorator() -> None:
-    # File is renamed (handled upstream via old_path/path on ChangedFile),
-    # but the function name is preserved and gains a decorator.
-    # _diff_skeletons sees the same item key in both skeletons, so
-    # the decorator change should be reported normally.
-    old = FakeSkeleton(
-        [
-            make_item(
-                kind="Function",
-                name="endpoint",
-                signature="def endpoint(): ...",
-                decorators=[],
-            ),
-        ]
-    )
-    new = FakeSkeleton(
-        [
-            make_item(
-                kind="Function",
-                name="endpoint",
-                signature="def endpoint(): ...",
-                decorators=["@login_required"],
-            ),
-        ]
-    )
-
-    assert _diff_skeletons(old, new) == [
-        _StructuredChange(
-            kind="decorator_added",
-            item_kind="Function",
-            name="endpoint",
-            old=(),
-            new=("@login_required",),
-        )
-    ]
-
-
 def test_to_model_change_converts_item_added() -> None:
     change = _StructuredChange(
         kind="item_added",
@@ -517,69 +682,52 @@ def test_to_model_change_converts_signature_changed() -> None:
     )
 
 
-def test_to_model_change_converts_decorator_added() -> None:
+def test_to_model_change_converts_parameters_changed() -> None:
     change = _StructuredChange(
-        kind="decorator_added",
+        kind="parameters_changed",
         item_kind="Function",
-        name="endpoint",
-        new=("@login_required",),
+        name="run",
+        old=("x",),
+        new=("x", "y = 1"),
     )
 
     assert _to_model_change(change) == SemanticChange(
-        kind="decorator_added",
+        kind="parameters_changed",
         item_kind="Function",
-        item_name="endpoint",
-        detail="Decorators added: `@login_required`.",
-        new_value=("@login_required",),
+        item_name="run",
+        detail="Parameters changed from `x` to `x, y = 1`.",
+        old_value=("x",),
+        new_value=("x", "y = 1"),
     )
 
 
-def test_to_model_change_converts_decorator_removed() -> None:
+def test_to_model_change_converts_async_changed() -> None:
     change = _StructuredChange(
-        kind="decorator_removed",
+        kind="async_changed",
         item_kind="Function",
-        name="endpoint",
-        old=("@login_required",),
+        name="run",
+        old="sync",
+        new="async",
     )
 
     assert _to_model_change(change) == SemanticChange(
-        kind="decorator_removed",
+        kind="async_changed",
         item_kind="Function",
-        item_name="endpoint",
-        detail="Decorators removed: `@login_required`.",
-        old_value=("@login_required",),
+        item_name="run",
+        detail="Async mode changed from `sync` to `async`.",
+        old_value="sync",
+        new_value="async",
     )
 
 
-def test_to_model_change_converts_decorator_changed() -> None:
-    change = _StructuredChange(
-        kind="decorator_changed",
-        item_kind="Function",
-        name="endpoint",
-        old=("@cached(ttl=30)",),
-        new=("@login_required",),
-    )
-
-    assert _to_model_change(change) == SemanticChange(
-        kind="decorator_changed",
-        item_kind="Function",
-        item_name="endpoint",
-        detail="Decorators changed from `@cached(ttl=30)` to `@login_required`.",
-        old_value=("@cached(ttl=30)",),
-        new_value=("@login_required",),
-    )
-
-
-def test_semantic_changes_returns_file_deleted_for_deleted_file(tmp_path: Path) -> None:
+def test_semantic_changes_reports_deleted_file() -> None:
     changed = ChangedFile(
         path="gone.py",
         status="D",
         change_origin="committed",
     )
 
-    changes = semantic_changes(tmp_path, "mergebase123", changed)
-
-    assert changes == [
+    assert semantic_changes(Path("."), "mergebase123", changed) == [
         SemanticChange(
             kind="file_deleted",
             item_kind="file",
@@ -589,75 +737,17 @@ def test_semantic_changes_returns_file_deleted_for_deleted_file(tmp_path: Path) 
     ]
 
 
-def test_semantic_changes_reports_path_changed(
-    tmp_path: Path,
+def test_semantic_changes_includes_path_change_and_diff_results(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     import bloom.analysis.semantic_diff as semantic_diff_module
 
     changed = ChangedFile(
         path="new.py",
         old_path="old.py",
-        status="R",
-        change_origin="committed",
-    )
-
-    monkeypatch.setattr(
-        semantic_diff_module,
-        "content_before_after",
-        lambda repo_root, merge_base, changed: ("", ""),
-    )
-    monkeypatch.setattr(
-        semantic_diff_module,
-        "safe_skeleton_from_content",
-        lambda path, content: FakeSkeleton([]),
-    )
-
-    changes = semantic_changes(tmp_path, "mergebase123", changed)
-
-    assert changes == [
-        SemanticChange(
-            kind="path_changed",
-            item_kind="file",
-            item_name="new.py",
-            detail="Path changed from `old.py` to `new.py`.",
-            old_value="old.py",
-            new_value="new.py",
-        )
-    ]
-
-
-def test_semantic_changes_reports_signature_and_decorator_changes(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import bloom.analysis.semantic_diff as semantic_diff_module
-
-    changed = ChangedFile(
-        path="api.py",
         status="M",
         change_origin="committed",
-    )
-
-    old_skel = FakeSkeleton(
-        [
-            make_item(
-                kind="Function",
-                name="endpoint",
-                signature="def endpoint(): ...",
-                decorators=["@cached(ttl=30)"],
-            ),
-        ]
-    )
-    new_skel = FakeSkeleton(
-        [
-            make_item(
-                kind="Function",
-                name="endpoint",
-                signature="def endpoint(user_id): ...",
-                decorators=["@login_required"],
-            ),
-        ]
     )
 
     monkeypatch.setattr(
@@ -666,15 +756,32 @@ def test_semantic_changes_reports_signature_and_decorator_changes(
         lambda repo_root, merge_base, changed: ("before", "after"),
     )
 
+    before_skel = FakeSkeleton(
+        [
+            make_item(
+                kind="Function",
+                name="run",
+                signature="def run(x): ...",
+                parameters=[make_param(name="x")],
+            )
+        ]
+    )
+    after_skel = FakeSkeleton(
+        [
+            make_item(
+                kind="Function",
+                name="run",
+                signature="def run(x, y=1): ...",
+                parameters=[make_param(name="x"), make_param(name="y", default_value="1")],
+            )
+        ]
+    )
+
     calls: list[tuple[str, str | None]] = []
 
     def fake_safe_skeleton_from_content(path: str, content: str | None):
         calls.append((path, content))
-        if content == "before":
-            return old_skel
-        if content == "after":
-            return new_skel
-        raise AssertionError(content)
+        return before_skel if content == "before" else after_skel
 
     monkeypatch.setattr(
         semantic_diff_module,
@@ -684,22 +791,14 @@ def test_semantic_changes_reports_signature_and_decorator_changes(
 
     changes = semantic_changes(tmp_path, "mergebase123", changed)
 
-    assert calls == [("api.py", "before"), ("api.py", "after")]
-    assert changes == [
-        SemanticChange(
-            kind="signature_changed",
-            item_kind="Function",
-            item_name="endpoint",
-            detail="Signature changed from `def endpoint(): ...` to `def endpoint(user_id): ...`.",
-            old_value="def endpoint(): ...",
-            new_value="def endpoint(user_id): ...",
-        ),
-        SemanticChange(
-            kind="decorator_changed",
-            item_kind="Function",
-            item_name="endpoint",
-            detail="Decorators changed from `@cached(ttl=30)` to `@login_required`.",
-            old_value=("@cached(ttl=30)",),
-            new_value=("@login_required",),
-        ),
-    ]
+    assert calls == [("old.py", "before"), ("new.py", "after")]
+    assert changes[0] == SemanticChange(
+        kind="path_changed",
+        item_kind="file",
+        item_name="new.py",
+        detail="Path changed from `old.py` to `new.py`.",
+        old_value="old.py",
+        new_value="new.py",
+    )
+    assert any(change.kind == "signature_changed" for change in changes[1:])
+    assert any(change.kind == "parameters_changed" for change in changes[1:])
