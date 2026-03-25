@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from bloom.models import (
+    ChangedFile,
+    FileImpact,
+    LlmTarget,
+    ReviewFinding,
+    ReviewPacket,
+    ReviewResult,
+    ScholarNote,
+    ScholarResult,
+    ScoutPriority,
+    ScoutResult,
+)
+from bloom.outputs import write_outputs
+
+
+def make_run() -> SimpleNamespace:
+    return SimpleNamespace(
+        packet=ReviewPacket(
+            repo_root=".",
+            base_ref="main",
+            merge_base="abc123",
+            review_mode="branch",
+            architectural_memory={"runs": 1},
+            changed_files=[
+                ChangedFile(
+                    path="bloom/app.py",
+                    status="M",
+                    change_origin="committed",
+                )
+            ],
+            impacts=[
+                FileImpact(
+                    path="bloom/app.py",
+                    change_origin="committed",
+                    risk_score=5,
+                    review_focus_score=8,
+                )
+            ],
+            neighbors=[],
+            summary="packet summary",
+        ),
+        result=ReviewResult(
+            summary="review summary",
+            overall_risk="medium",
+            findings=[
+                ReviewFinding(
+                    category="correctness",
+                    severity="medium",
+                    file="bloom/app.py",
+                    title="Issue",
+                    evidence="evidence",
+                    explanation="why",
+                    suggestion="fix",
+                    confidence="high",
+                )
+            ],
+            missing_tests=[],
+            architectural_notes=["note"],
+        ),
+        scout_result=ScoutResult(
+            summary="scout summary",
+            priority_files=[
+                ScoutPriority(
+                    path="bloom/app.py",
+                    change_origin="committed",
+                    reason="important",
+                )
+            ],
+        ),
+        scholar_result=ScholarResult(
+            summary="scholar summary",
+            notes=[
+                ScholarNote(
+                    file="bloom/app.py",
+                    change_origin="committed",
+                    observations=["obs"],
+                    observed_risks=["risk"],
+                    suggested_followups=["follow"],
+                )
+            ],
+        ),
+        scout_target=LlmTarget(provider="gemini", model="gemini-3.1-flash-lite-preview"),
+        scholar_target=LlmTarget(provider="gemini", model="gemini-3.1-flash-lite-preview"),
+        scribe_target=LlmTarget(provider="gemini", model="gemini-3.1-flash-lite-preview"),
+    )
+
+
+def test_write_outputs_writes_model_backed_artifacts(tmp_path: Path) -> None:
+    run = make_run()
+
+    json_out = tmp_path / "review.json"
+    md_out = tmp_path / "review.md"
+    packet_out = tmp_path / "review_packet.json"
+    debug_out = tmp_path / "review_llm_debug.json"
+
+    write_outputs(
+        run,
+        json_out=json_out,
+        md_out=md_out,
+        packet_out=packet_out,
+        debug_llm_out=debug_out,
+    )
+
+    packet_payload = json.loads(packet_out.read_text(encoding="utf-8"))
+    assert packet_payload["summary"] == "packet summary"
+    assert packet_payload["changed_files"][0]["path"] == "bloom/app.py"
+
+    review_payload = json.loads(json_out.read_text(encoding="utf-8"))
+    assert review_payload["summary"] == "review summary"
+    assert review_payload["findings"][0]["title"] == "Issue"
+
+    debug_payload = json.loads(debug_out.read_text(encoding="utf-8"))
+    assert debug_payload == {
+        "models": {
+            "scout": "gemini:gemini-3.1-flash-lite-preview",
+            "scholar": "gemini:gemini-3.1-flash-lite-preview",
+            "scribe": "gemini:gemini-3.1-flash-lite-preview",
+        },
+        "scout": {
+            "summary": "scout summary",
+            "priority_files": [
+                {
+                    "path": "bloom/app.py",
+                    "change_origin": "committed",
+                    "reason": "important",
+                }
+            ],
+        },
+        "scholar": {
+            "summary": "scholar summary",
+            "notes": [
+                {
+                    "file": "bloom/app.py",
+                    "change_origin": "committed",
+                    "observations": ["obs"],
+                    "observed_risks": ["risk"],
+                    "suggested_followups": ["follow"],
+                }
+            ],
+        },
+    }
+
+    markdown = md_out.read_text(encoding="utf-8")
+    assert "# PR Review" in markdown
+    assert "**Overall risk:** medium" in markdown
+    assert "Issue" in markdown

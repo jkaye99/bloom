@@ -51,7 +51,6 @@ def _make_provider(
     provider.model = model
     provider.client = _FakeClient(responses)
 
-    # Patch the module-level `genai` object used by GeminiProvider.generate_text().
     import bloom.providers.gemini as gemini_module
 
     monkeypatch.setattr(gemini_module, "genai", type("FakeGenAI", (), {"types": _FakeTypes})())

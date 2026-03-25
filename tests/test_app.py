@@ -7,6 +7,7 @@ import pytest
 from bloom.app import ReviewRun, run_review_job
 from bloom.git_tools import GitError
 from bloom.models import ChangedFile, LlmTarget, ReviewLlmTargets
+from bloom.settings import BloomSettings
 
 
 def make_changed(
@@ -24,6 +25,10 @@ def make_changed(
         change_origin=change_origin,
         old_path=old_path,
     )
+
+
+def make_settings(**kwargs) -> BloomSettings:
+    return BloomSettings(**kwargs)
 
 
 def _simple_pipeline(*, scout_provider, scholar_provider, scribe_provider, packet):
@@ -53,6 +58,8 @@ def test_run_review_job_success_with_explicit_base(
         scribe=scribe_target,
     )
 
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(
         app_module,
@@ -110,7 +117,7 @@ def test_run_review_job_success_with_explicit_base(
 
     created_providers: list[tuple[str, str]] = []
 
-    def fake_create_provider_for_target(target: LlmTarget):
+    def fake_create_provider_for_target(target: LlmTarget, *, settings=None):
         created_providers.append((target.provider, target.model))
         return object()
 
@@ -187,6 +194,8 @@ def test_run_review_job_uses_detected_base_for_branch_mode(
     changed_files = [make_changed(path="bloom/app.py", patch="patch")]
     packet = object()
 
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "feature/test")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
@@ -210,7 +219,7 @@ def test_run_review_job_uses_detected_base_for_branch_mode(
     monkeypatch.setattr(
         app_module,
         "create_provider_for_target",
-        lambda target: object(),
+        lambda target, settings=None: object(),
     )
     monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
     monkeypatch.setattr(
@@ -231,6 +240,8 @@ def test_run_review_job_branch_mode_reraises_git_error_when_base_detection_fails
 ) -> None:
     import bloom.app as app_module
 
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "feature/test")
 
@@ -251,6 +262,8 @@ def test_run_review_job_all_mode_reraises_git_error_when_base_detection_fails(
 ) -> None:
     import bloom.app as app_module
 
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "feature/test")
 
@@ -274,6 +287,8 @@ def test_run_review_job_staged_mode_uses_not_used_base_when_detection_fails(
     changed_files = [make_changed(path="bloom/app.py", patch="patch", change_origin="staged")]
     packet = object()
 
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "feature/test")
 
@@ -314,7 +329,7 @@ def test_run_review_job_staged_mode_uses_not_used_base_when_detection_fails(
     monkeypatch.setattr(
         app_module,
         "create_provider_for_target",
-        lambda target: object(),
+        lambda target, settings=None: object(),
     )
     monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
     monkeypatch.setattr(
@@ -339,6 +354,8 @@ def test_run_review_job_unstaged_mode_uses_not_used_base_when_detection_fails(
     changed_files = [make_changed(path="bloom/app.py", patch="patch", change_origin="unstaged")]
     packet = object()
 
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "feature/test")
 
@@ -371,7 +388,7 @@ def test_run_review_job_unstaged_mode_uses_not_used_base_when_detection_fails(
     monkeypatch.setattr(
         app_module,
         "create_provider_for_target",
-        lambda target: object(),
+        lambda target, settings=None: object(),
     )
     monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
     monkeypatch.setattr(
@@ -392,6 +409,8 @@ def test_run_review_job_raises_when_no_changed_files(
 ) -> None:
     import bloom.app as app_module
 
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "feature/test")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
@@ -422,6 +441,8 @@ def test_run_review_job_per_stage_override(
         scribe=scribe_target,
     )
 
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "main")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
@@ -439,7 +460,7 @@ def test_run_review_job_per_stage_override(
 
     created: list[tuple[str, str]] = []
 
-    def fake_create_provider_for_target(target: LlmTarget):
+    def fake_create_provider_for_target(target: LlmTarget, *, settings=None):
         created.append((target.provider, target.model))
         return object()
 
@@ -475,6 +496,8 @@ def test_run_review_job_uses_default_llm_targets_when_not_provided(
     changed_files = [make_changed(path="bloom/app.py", patch="patch")]
     packet = object()
 
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "main")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
@@ -492,11 +515,12 @@ def test_run_review_job_uses_default_llm_targets_when_not_provided(
     monkeypatch.setattr(
         app_module,
         "create_provider_for_target",
-        lambda target: object(),
+        lambda target, settings=None: object(),
     )
 
     run = run_review_job(repo=tmp_path, mode="branch")
 
-    assert run.llms.scout == app_module._DEFAULT_LLM_TARGETS.scout
-    assert run.llms.scholar == app_module._DEFAULT_LLM_TARGETS.scholar
-    assert run.llms.scribe == app_module._DEFAULT_LLM_TARGETS.scribe
+    expected_llms = settings.review_llm_targets()
+    assert run.llms.scout == expected_llms.scout
+    assert run.llms.scholar == expected_llms.scholar
+    assert run.llms.scribe == expected_llms.scribe

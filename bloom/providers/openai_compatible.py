@@ -6,26 +6,30 @@ from typing import Any
 import openai
 from openai import OpenAI
 
-from .base import ReviewerProvider
+from .base import JsonModeProvider
+from .config import JsonMode, PromptOnlyJsonMode
 from .errors import (
     ProviderConfigError,
     ProviderRateLimitError,
     ProviderRequestError,
     ProviderResponseError,
 )
-from .json_utils import try_parse_json
 
 
 DEFAULT_OPENAI_COMPATIBLE_BASE_URL = "https://api.openai.com/v1"
 MAX_REPAIR_RESPONSE_CHARS = 4000
 
 
-class OpenAICompatibleProvider(ReviewerProvider):
+class OpenAICompatibleProvider(JsonModeProvider):
+    default_json_mode = PromptOnlyJsonMode()
+    json_retry_failure_message = "Failed to parse JSON response after retry."
+
     def __init__(
         self,
         model: str,
         api_key: str | None = None,
         base_url: str | None = None,
+        json_mode: JsonMode | None = None,
     ) -> None:
         resolved_api_key = api_key or os.environ.get("BLOOM_OPENAI_API_KEY")
         resolved_base_url = (
@@ -40,6 +44,7 @@ class OpenAICompatibleProvider(ReviewerProvider):
             api_key=resolved_api_key,
             base_url=self.base_url,
         )
+        self.json_mode = self._resolve_json_mode(json_mode)
 
     @property
     def provider_name(self) -> str:
@@ -83,41 +88,15 @@ class OpenAICompatibleProvider(ReviewerProvider):
 
         return text.strip()
 
-    def generate_json(
+    def _generate_text_for_json(
         self,
-        *,
         system_prompt: str,
         user_prompt: str,
-    ) -> dict[str, Any]:
-        text = self.generate_text(
+        native_json_mode: bool,
+    ) -> str:
+        return self.generate_text(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-        )
-
-        parsed = try_parse_json(text)
-        if parsed is not None:
-            return parsed
-
-        repair_prompt = (
-            "Reformat your previous response into valid JSON only.\n\n"
-            "Do not include prose, markdown, headings, or code fences.\n"
-            "Return exactly one JSON object.\n\n"
-            "Previous response:\n"
-            f"{text[:MAX_REPAIR_RESPONSE_CHARS]}"
-        )
-
-        repaired_text = self.generate_text(
-            system_prompt=system_prompt,
-            user_prompt=repair_prompt,
-        )
-        repaired = try_parse_json(repaired_text)
-        if repaired is not None:
-            return repaired
-
-        raise ProviderResponseError(
-            "Failed to parse JSON response after retry.\n\n"
-            f"First response:\n{text}\n\n"
-            f"Retry response:\n{repaired_text}"
         )
 
     def _extract_text(self, response: Any) -> str | None:

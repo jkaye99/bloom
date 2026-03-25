@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import pytest
+from pydantic import ValidationError
+
 from bloom.models import FileImpact, ReviewPacket, ScoutResult
 from bloom.priorities import (
     SCOUT_MAX_PRIORITY_FILES,
@@ -40,7 +43,7 @@ def test_ordered_priority_entries_uses_valid_scout_priorities_when_present() -> 
         ]
     )
 
-    scout = ScoutResult.from_dict(
+    scout = ScoutResult.model_validate(
         {
             "summary": "Scout summary",
             "priority_files": [
@@ -90,7 +93,7 @@ def test_ordered_priority_entries_falls_back_when_scout_returns_no_usable_priori
         ]
     )
 
-    scout = ScoutResult.from_dict(
+    scout = ScoutResult.model_validate(
         {
             "summary": "Scout summary",
             "priority_files": [
@@ -112,7 +115,7 @@ def test_ordered_priority_entries_falls_back_when_scout_returns_no_usable_priori
     ]
 
 
-def test_ordered_priority_entries_deduplicates_and_filters_invalid_entries() -> None:
+def test_ordered_priority_entries_deduplicates_valid_entries() -> None:
     packet = make_packet(
         [
             FileImpact(
@@ -130,7 +133,7 @@ def test_ordered_priority_entries_deduplicates_and_filters_invalid_entries() -> 
         ]
     )
 
-    scout = ScoutResult.from_dict(
+    scout = ScoutResult.model_validate(
         {
             "summary": "Scout summary",
             "priority_files": [
@@ -143,16 +146,6 @@ def test_ordered_priority_entries_deduplicates_and_filters_invalid_entries() -> 
                     "path": "bloom/app.py",
                     "change_origin": "committed",
                     "reason": "duplicate",
-                },
-                {
-                    "path": "",
-                    "change_origin": "committed",
-                    "reason": "invalid",
-                },
-                {
-                    "path": "bloom/app.py",
-                    "change_origin": "missing-origin",
-                    "reason": "invalid",
                 },
                 {
                     "path": "bloom/app.py",
@@ -186,7 +179,7 @@ def test_ordered_priority_entries_limits_fallback_to_max_priority_files() -> Non
         ]
     )
 
-    scout = ScoutResult.from_dict({"summary": "Scout summary", "priority_files": []})
+    scout = ScoutResult(summary="Scout summary", priority_files=[])
 
     priorities = ordered_priority_entries(packet, scout)
 
@@ -201,6 +194,7 @@ def test_ordered_priority_entries_limits_fallback_to_max_priority_files() -> Non
         ("g.py", "committed"),
         ("h.py", "committed"),
     ]
+
 
 def test_ordered_priority_impacts_preserves_priority_entry_order() -> None:
     impacts = [
@@ -237,3 +231,19 @@ def test_ordered_priority_impacts_preserves_priority_entry_order() -> None:
         ("bloom/c.py", "committed"),
         ("bloom/a.py", "committed"),
     ]
+
+
+def test_scout_result_rejects_invalid_priority_entry_shape() -> None:
+    with pytest.raises(ValidationError):
+        ScoutResult.model_validate(
+            {
+                "summary": "Scout summary",
+                "priority_files": [
+                    {
+                        "path": "bloom/app.py",
+                        "change_origin": "missing-origin",
+                        "reason": "invalid",
+                    }
+                ],
+            }
+        )

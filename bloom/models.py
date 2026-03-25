@@ -1,23 +1,66 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, Literal, TypeAlias
+
+from pydantic import Field, ValidationError, field_validator
+
+from .schema import StrictBloomModel, StrictBloomMutableModel
 
 
-@dataclass(frozen=True, slots=True)
-class LlmTarget:
-    provider: str
+ProviderName: TypeAlias = Literal["gemini", "ollama", "openai_compatible"]
+ProviderNameInput: TypeAlias = Literal[
+    "gemini",
+    "ollama",
+    "openai_compatible",
+    "openai-compatible",
+    "openai",
+]
+ChangeOrigin: TypeAlias = Literal["committed", "staged", "unstaged"]
+AnalysisMode: TypeAlias = Literal["unknown", "skeleton", "raw_fallback", "unavailable"]
+NeighborRelation: TypeAlias = Literal["same_component", "dependent", "dependency"]
+FindingCategory: TypeAlias = Literal[
+    "runtime_configuration",
+    "correctness",
+    "maintainability",
+    "architecture",
+    "api_contract",
+    "testing",
+]
+RiskLevel: TypeAlias = Literal["low", "medium", "high"]
+ConfidenceLevel: TypeAlias = Literal["low", "medium", "high"]
+
+
+_PROVIDER_ALIASES: dict[str, ProviderName] = {
+    "gemini": "gemini",
+    "ollama": "ollama",
+    "openai_compatible": "openai_compatible",
+    "openai-compatible": "openai_compatible",
+    "openai": "openai_compatible",
+}
+
+
+class LlmTarget(StrictBloomModel):
+    provider: ProviderName
     model: str
 
-    def __post_init__(self) -> None:
-        provider = self.provider.strip().lower()
-        model = self.model.strip()
+    @field_validator("provider", mode="before")
+    @classmethod
+    def _normalize_provider(cls, value: str) -> ProviderName:
+        provider = value.strip().lower()
+        normalized = _PROVIDER_ALIASES.get(provider)
+        if normalized is None:
+            raise ValueError(
+                "Unsupported provider. Supported providers: gemini, ollama, openai_compatible"
+            )
+        return normalized
 
-        if not provider or not model:
+    @field_validator("model")
+    @classmethod
+    def _normalize_model(cls, value: str) -> str:
+        model = value.strip()
+        if not model:
             raise ValueError("LlmTarget requires both provider and model.")
-
-        object.__setattr__(self, "provider", provider)
-        object.__setattr__(self, "model", model)
+        return model
 
     @classmethod
     def parse(cls, value: str) -> "LlmTarget":
@@ -32,7 +75,7 @@ class LlmTarget:
 
         try:
             return cls(provider=provider, model=model)
-        except ValueError as exc:
+        except ValidationError as exc:
             raise ValueError(
                 f"Invalid LLM target {value!r}. "
                 "Expected format: provider:model "
@@ -44,8 +87,7 @@ class LlmTarget:
         return f"{self.provider}:{self.model}"
 
 
-@dataclass(frozen=True, slots=True)
-class ReviewLlmTargets:
+class ReviewLlmTargets(StrictBloomModel):
     scout: LlmTarget
     scholar: LlmTarget
     scribe: LlmTarget
@@ -66,17 +108,15 @@ class ReviewLlmTargets:
         )
 
 
-@dataclass(slots=True)
-class ChangedFile:
+class ChangedFile(StrictBloomModel):
     path: str
     status: str
     patch: str | None = None
-    change_origin: str = "committed"
+    change_origin: ChangeOrigin = "committed"
     old_path: str | None = None
 
 
-@dataclass(slots=True)
-class SemanticChange:
+class SemanticChange(StrictBloomModel):
     kind: str
     item_kind: str
     item_name: str
@@ -85,50 +125,47 @@ class SemanticChange:
     new_value: str | tuple[str, ...] | None = None
 
 
-@dataclass(slots=True)
-class FileImpact:
+class FileImpact(StrictBloomModel):
     path: str
-    change_origin: str
-    dependencies: list[str] = field(default_factory=list)
-    dependents: list[str] = field(default_factory=list)
+    change_origin: ChangeOrigin
+    dependencies: list[str] = Field(default_factory=list)
+    dependents: list[str] = Field(default_factory=list)
 
     skeleton: str | None = None
     compact_skeleton: str | None = None
-    analysis_mode: str = "unknown"
+    analysis_mode: AnalysisMode = "unknown"
 
     component_score: int | None = None
     component_size: int | None = None
-    component_members: list[str] = field(default_factory=list)
+    component_members: list[str] = Field(default_factory=list)
 
-    risk_flags: list[str] = field(default_factory=list)
+    risk_flags: list[str] = Field(default_factory=list)
     risk_score: int = 0
-    risk_reasoning: list[str] = field(default_factory=list)
+    risk_reasoning: list[str] = Field(default_factory=list)
 
-    semantic_changes: list[SemanticChange] = field(default_factory=list)
+    semantic_changes: list[SemanticChange] = Field(default_factory=list)
 
     review_focus_score: int = 0
-    review_focus_reasons: list[str] = field(default_factory=list)
+    review_focus_reasons: list[str] = Field(default_factory=list)
 
-    notes: list[str] = field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
 
 
-@dataclass(slots=True)
-class NeighborContext:
+class NeighborContext(StrictBloomModel):
     path: str
-    relation: str
+    relation: NeighborRelation
     compact_skeleton: str | None = None
-    analysis_mode: str = "unknown"
+    analysis_mode: AnalysisMode = "unknown"
     component_score: int | None = None
 
-    risk_flags: list[str] = field(default_factory=list)
+    risk_flags: list[str] = Field(default_factory=list)
     risk_score: int = 0
-    risk_reasoning: list[str] = field(default_factory=list)
+    risk_reasoning: list[str] = Field(default_factory=list)
 
-    notes: list[str] = field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
 
 
-@dataclass(slots=True)
-class ReviewPacket:
+class ReviewPacket(StrictBloomModel):
     repo_root: str
     base_ref: str
     merge_base: str
@@ -139,116 +176,110 @@ class ReviewPacket:
     neighbors: list[NeighborContext]
     summary: str
 
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
 
-
-@dataclass(slots=True)
-class ReviewFinding:
-    category: str
-    severity: str
+class ReviewFinding(StrictBloomModel):
+    category: FindingCategory
+    severity: RiskLevel
     file: str
     title: str
     evidence: str
     explanation: str
     suggestion: str
-    confidence: str
+    confidence: ConfidenceLevel
 
 
-@dataclass(slots=True)
-class ReviewResult:
-    summary: str
-    overall_risk: str
-    findings: list[ReviewFinding]
-    missing_tests: list[dict[str, str]] = field(default_factory=list)
-    architectural_notes: list[str] = field(default_factory=list)
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ReviewResult":
-        findings = [ReviewFinding(**f) for f in data.get("findings", [])]
-        return cls(
-            summary=data.get("summary", ""),
-            overall_risk=data.get("overall_risk", "unknown"),
-            findings=findings,
-            missing_tests=data.get("missing_tests", []),
-            architectural_notes=data.get("architectural_notes", []),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-
-@dataclass(slots=True)
-class ScoutPriority:
-    path: str
-    change_origin: str
+class MissingTest(StrictBloomModel):
+    file: str
     reason: str
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ScoutPriority":
-        return cls(
-            path=str(data.get("path", "")),
-            change_origin=str(data.get("change_origin", "")),
-            reason=str(data.get("reason", "")),
-        )
+
+class ReviewResult(StrictBloomModel):
+    summary: str = ""
+    overall_risk: RiskLevel
+    findings: list[ReviewFinding] = Field(default_factory=list)
+    missing_tests: list[MissingTest] = Field(default_factory=list)
+    architectural_notes: list[str] = Field(default_factory=list)
 
 
-@dataclass(slots=True)
-class ScoutResult:
-    priority_files: list[ScoutPriority]
-    summary: str
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ScoutResult":
-        priorities = [
-            ScoutPriority.from_dict(item)
-            for item in data.get("priority_files", [])
-            if isinstance(item, dict)
-        ]
-        return cls(
-            priority_files=priorities,
-            summary=str(data.get("summary", "")),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+class ScoutPriority(StrictBloomModel):
+    path: str
+    change_origin: ChangeOrigin
+    reason: str
 
 
-@dataclass(slots=True)
-class ScholarNote:
+class ScoutResult(StrictBloomModel):
+    priority_files: list[ScoutPriority] = Field(default_factory=list)
+    summary: str = ""
+
+
+class ScholarNote(StrictBloomModel):
     file: str
-    change_origin: str
-    observations: list[str] = field(default_factory=list)
-    observed_risks: list[str] = field(default_factory=list)
-    suggested_followups: list[str] = field(default_factory=list)
+    change_origin: ChangeOrigin
+    observations: list[str] = Field(default_factory=list)
+    observed_risks: list[str] = Field(default_factory=list)
+    suggested_followups: list[str] = Field(default_factory=list)
 
+
+class ScholarResult(StrictBloomModel):
+    notes: list[ScholarNote] = Field(default_factory=list)
+    summary: str = ""
+
+
+class MemoryFileStats(StrictBloomMutableModel):
+    times_seen: int = Field(default=0, ge=0)
+    times_high_risk: int = Field(default=0, ge=0)
+    times_high_focus: int = Field(default=0, ge=0)
+    max_risk_score: int = Field(default=0, ge=0)
+    max_review_focus_score: int = Field(default=0, ge=0)
+    last_change_origin: ChangeOrigin | Literal[""] = ""
+
+
+class MemoryState(StrictBloomMutableModel):
+    version: int = Field(default=1, ge=0)
+    runs: int = Field(default=0, ge=0)
+    files: dict[str, MemoryFileStats] = Field(default_factory=dict)
+    recurring_finding_counts: dict[str, int] = Field(default_factory=dict)
+    recent_architectural_notes: list[str] = Field(default_factory=list)
+
+    @field_validator("recurring_finding_counts")
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ScholarNote":
-        return cls(
-            file=str(data.get("file", "")),
-            change_origin=str(data.get("change_origin", "")),
-            observations=[str(x) for x in data.get("observations", [])],
-            observed_risks=[str(x) for x in data.get("observed_risks", [])],
-            suggested_followups=[str(x) for x in data.get("suggested_followups", [])],
-        )
+    def _validate_recurring_finding_counts(cls, value: dict[str, int]) -> dict[str, int]:
+        for key, count in value.items():
+            if count < 0:
+                raise ValueError(
+                    f"recurring_finding_counts[{key!r}] must be non-negative."
+                )
+        return value
 
 
-@dataclass(slots=True)
-class ScholarResult:
-    notes: list[ScholarNote]
-    summary: str
+class MemoryHotspot(StrictBloomModel):
+    path: str
+    times_seen: int = Field(ge=0)
+    times_high_risk: int = Field(ge=0)
+    times_high_focus: int = Field(ge=0)
+    max_risk_score: int = Field(ge=0)
+    max_review_focus_score: int = Field(ge=0)
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ScholarResult":
-        notes = [
-            ScholarNote.from_dict(item)
-            for item in data.get("notes", [])
-            if isinstance(item, dict)
-        ]
-        return cls(
-            notes=notes,
-            summary=str(data.get("summary", "")),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+class RecurringFindingTitle(StrictBloomModel):
+    title: str
+    count: int = Field(ge=0)
+
+
+class MemorySummary(StrictBloomModel):
+    runs: int = Field(default=0, ge=0)
+    known_hotspots: list[MemoryHotspot] = Field(default_factory=list)
+    recurring_finding_titles: list[RecurringFindingTitle] = Field(default_factory=list)
+    recent_architectural_notes: list[str] = Field(default_factory=list)
+
+
+class ReviewDebugModels(StrictBloomModel):
+    scout: str
+    scholar: str
+    scribe: str
+
+
+class ReviewDebugArtifact(StrictBloomModel):
+    models: ReviewDebugModels
+    scout: ScoutResult
+    scholar: ScholarResult

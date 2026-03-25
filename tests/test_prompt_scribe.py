@@ -13,6 +13,18 @@ from bloom.prompts.scribe import (
     SCRIBE_SYSTEM_PROMPT,
     build_scribe_prompt,
 )
+from bloom.prompts.scribe_spec import ScribeOutput
+
+
+def _resolve_ref(schema: dict, maybe_ref: dict) -> dict:
+    ref = maybe_ref.get("$ref")
+    if not ref:
+        return maybe_ref
+    prefix = "#/$defs/"
+    if not ref.startswith(prefix):
+        raise AssertionError(f"Unexpected ref format: {ref}")
+    name = ref.removeprefix(prefix)
+    return schema["$defs"][name]
 
 
 def make_packet(
@@ -149,32 +161,41 @@ def test_scribe_system_prompt_uses_severity_and_confidence_to_frame_uncertainty(
     assert "low: the finding is a cautious warning grounded in specific evidence and should be framed as something to verify" in SCRIBE_SYSTEM_PROMPT
 
 
-def test_scribe_output_schema_has_expected_shape() -> None:
-    assert SCRIBE_OUTPUT_SCHEMA == {
-        "summary": "string",
-        "overall_risk": "low | medium | high",
-        "findings": [
-            {
-                "category": "runtime_configuration | correctness | maintainability | architecture | api_contract | testing",
-                "severity": "low | medium | high",
-                "file": "path/to/file",
-                "title": "short issue title",
-                "evidence": "specific observed evidence from the packet or scholar notes",
-                "explanation": "why this matters",
-                "suggestion": "recommended follow-up or question for the author",
-                "confidence": "low | medium | high",
-            }
-        ],
-        "missing_tests": [
-            {
-                "file": "path/to/file",
-                "reason": "what appears untested",
-            }
-        ],
-        "architectural_notes": [
-            "important system-level observation"
-        ],
+def test_scribe_output_schema_comes_from_pydantic_model() -> None:
+    assert SCRIBE_OUTPUT_SCHEMA == ScribeOutput.model_json_schema()
+
+
+def test_scribe_output_schema_has_expected_contract_shape() -> None:
+    assert SCRIBE_OUTPUT_SCHEMA["type"] == "object"
+    assert SCRIBE_OUTPUT_SCHEMA["additionalProperties"] is False
+    assert set(SCRIBE_OUTPUT_SCHEMA["required"]) == {
+        "architectural_notes",
+        "findings",
+        "missing_tests",
+        "overall_risk",
+        "summary",
     }
+
+    properties = SCRIBE_OUTPUT_SCHEMA["properties"]
+    assert properties["summary"]["type"] == "string"
+    assert properties["overall_risk"]["enum"] == ["low", "medium", "high"]
+    assert properties["architectural_notes"]["type"] == "array"
+    assert properties["missing_tests"]["type"] == "array"
+    assert properties["findings"]["type"] == "array"
+
+    finding_schema = _resolve_ref(SCRIBE_OUTPUT_SCHEMA, properties["findings"]["items"])
+    assert finding_schema["type"] == "object"
+    assert finding_schema["additionalProperties"] is False
+    assert finding_schema["properties"]["category"]["enum"] == [
+        "runtime_configuration",
+        "correctness",
+        "maintainability",
+        "architecture",
+        "api_contract",
+        "testing",
+    ]
+    assert finding_schema["properties"]["severity"]["enum"] == ["low", "medium", "high"]
+    assert finding_schema["properties"]["confidence"]["enum"] == ["low", "medium", "high"]
 
 
 def test_build_scribe_prompt_has_expected_sections() -> None:

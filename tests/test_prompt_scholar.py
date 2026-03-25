@@ -14,6 +14,18 @@ from bloom.prompts.scholar import (
     SCHOLAR_SYSTEM_PROMPT,
     build_scholar_prompt,
 )
+from bloom.prompts.scholar_spec import ScholarOutput
+
+
+def _resolve_ref(schema: dict, maybe_ref: dict) -> dict:
+    ref = maybe_ref.get("$ref")
+    if not ref:
+        return maybe_ref
+    prefix = "#/$defs/"
+    if not ref.startswith(prefix):
+        raise AssertionError(f"Unexpected ref format: {ref}")
+    name = ref.removeprefix(prefix)
+    return schema["$defs"][name]
 
 
 def make_packet(
@@ -97,8 +109,6 @@ def _extract_payload(packet: ReviewPacket, priorities: list[tuple[str, str]]) ->
     return json.loads(prompt.split(marker, 1)[1])
 
 
-# ── prompt contract ───────────────────────────────────────────────────────────
-
 def test_scholar_system_prompt_sets_role_and_core_constraints() -> None:
     assert "deep technical reasoning" in SCHOLAR_SYSTEM_PROMPT
     assert "Work from evidence, not suspicion." in SCHOLAR_SYSTEM_PROMPT
@@ -121,30 +131,39 @@ def test_scholar_system_prompt_suppresses_common_false_positive_patterns() -> No
     assert "Different payload shapes for different prompt stages are not, by themselves, a defect" in SCHOLAR_SYSTEM_PROMPT
 
 
-# ── schema ────────────────────────────────────────────────────────────────────
+def test_scholar_output_schema_comes_from_pydantic_model() -> None:
+    assert SCHOLAR_OUTPUT_SCHEMA == ScholarOutput.model_json_schema()
 
-def test_scholar_output_schema_has_expected_shape() -> None:
-    assert SCHOLAR_OUTPUT_SCHEMA == {
-        "summary": "string",
-        "notes": [
-            {
-                "file": "path/to/file",
-                "change_origin": "committed | staged | unstaged",
-                "observations": [
-                    "specific technical observation grounded in the packet"
-                ],
-                "observed_risks": [
-                    "concrete risk or grounded caution with specific evidence"
-                ],
-                "suggested_followups": [
-                    "targeted follow-up question, validation step, or test idea"
-                ],
-            }
-        ],
+
+def test_scholar_output_schema_has_expected_contract_shape() -> None:
+    assert SCHOLAR_OUTPUT_SCHEMA["type"] == "object"
+    assert SCHOLAR_OUTPUT_SCHEMA["additionalProperties"] is False
+    assert set(SCHOLAR_OUTPUT_SCHEMA["required"]) == {"notes", "summary"}
+
+    properties = SCHOLAR_OUTPUT_SCHEMA["properties"]
+    assert properties["summary"]["type"] == "string"
+    assert properties["notes"]["type"] == "array"
+
+    item_schema = _resolve_ref(SCHOLAR_OUTPUT_SCHEMA, properties["notes"]["items"])
+    assert item_schema["type"] == "object"
+    assert item_schema["additionalProperties"] is False
+    assert set(item_schema["required"]) == {
+        "change_origin",
+        "file",
+        "observations",
+        "observed_risks",
+        "suggested_followups",
     }
+    assert item_schema["properties"]["file"]["type"] == "string"
+    assert item_schema["properties"]["observations"]["type"] == "array"
+    assert item_schema["properties"]["observed_risks"]["type"] == "array"
+    assert item_schema["properties"]["suggested_followups"]["type"] == "array"
+    assert item_schema["properties"]["change_origin"]["enum"] == [
+        "committed",
+        "staged",
+        "unstaged",
+    ]
 
-
-# ── prompt structure ──────────────────────────────────────────────────────────
 
 def test_build_scholar_prompt_has_expected_sections() -> None:
     prompt = build_scholar_prompt(make_packet(), [("bloom/app.py", "committed")])
@@ -167,8 +186,6 @@ def test_build_scholar_prompt_includes_load_bearing_rules() -> None:
     assert "Low-confidence cautions are allowed when they are grounded in specific evidence" in prompt
 
 
-# ── payload top-level fields ──────────────────────────────────────────────────
-
 def test_build_scholar_prompt_payload_includes_top_level_context() -> None:
     memory = {"runs": 5, "known_hotspots": [{"path": "bloom/app.py", "times_seen": 3}]}
     packet = make_packet(review_mode="branch", architectural_memory=memory)
@@ -189,8 +206,6 @@ def test_build_scholar_prompt_payload_empty_priority_list_produces_empty_impacts
     assert payload["priority_files"] == []
     assert payload["impacts"] == []
 
-
-# ── priority ordering and filtering ───────────────────────────────────────────
 
 def test_build_scholar_prompt_payload_impacts_preserve_priority_order() -> None:
     impacts = [
@@ -257,8 +272,6 @@ def test_build_scholar_prompt_keeps_priority_files_verbatim_but_drops_missing_im
         ("bloom/app.py", "committed"),
     ]
 
-
-# ── impact serialization ──────────────────────────────────────────────────────
 
 def test_build_scholar_prompt_serializes_rich_impact_fields() -> None:
     payload = _extract_payload(make_packet(), [("bloom/app.py", "committed")])
@@ -333,8 +346,6 @@ def test_build_scholar_prompt_serializes_tuple_and_none_semantic_values() -> Non
     assert changes[1]["old_value"] is None
     assert changes[1]["new_value"] is None
 
-
-# ── neighbors ─────────────────────────────────────────────────────────────────
 
 def test_build_scholar_prompt_serializes_neighbors() -> None:
     payload = _extract_payload(make_packet(), [("bloom/app.py", "committed")])

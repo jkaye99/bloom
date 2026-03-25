@@ -13,6 +13,18 @@ from bloom.prompts.scout import (
     SCOUT_SYSTEM_PROMPT,
     build_scout_prompt,
 )
+from bloom.prompts.scout_spec import ScoutOutput
+
+
+def _resolve_ref(schema: dict, maybe_ref: dict) -> dict:
+    ref = maybe_ref.get("$ref")
+    if not ref:
+        return maybe_ref
+    prefix = "#/$defs/"
+    if not ref.startswith(prefix):
+        raise AssertionError(f"Unexpected ref format: {ref}")
+    name = ref.removeprefix(prefix)
+    return schema["$defs"][name]
 
 
 def make_packet() -> ReviewPacket:
@@ -106,17 +118,30 @@ def test_scout_system_prompt_prefers_source_files_over_supporting_tests() -> Non
     assert "prefer one representative source file from each distinct change cluster" in SCOUT_SYSTEM_PROMPT
 
 
-def test_scout_output_schema_has_expected_shape() -> None:
-    assert SCOUT_OUTPUT_SCHEMA == {
-        "priority_files": [
-            {
-                "path": "path/to/file",
-                "change_origin": "committed | staged | unstaged",
-                "reason": "why this file entry deserves deeper review",
-            }
-        ],
-        "summary": "short triage summary",
-    }
+def test_scout_output_schema_comes_from_pydantic_model() -> None:
+    assert SCOUT_OUTPUT_SCHEMA == ScoutOutput.model_json_schema()
+
+
+def test_scout_output_schema_has_expected_contract_shape() -> None:
+    assert SCOUT_OUTPUT_SCHEMA["type"] == "object"
+    assert SCOUT_OUTPUT_SCHEMA["additionalProperties"] is False
+    assert set(SCOUT_OUTPUT_SCHEMA["required"]) == {"priority_files", "summary"}
+
+    properties = SCOUT_OUTPUT_SCHEMA["properties"]
+    assert properties["summary"]["type"] == "string"
+    assert properties["priority_files"]["type"] == "array"
+
+    item_schema = _resolve_ref(SCOUT_OUTPUT_SCHEMA, properties["priority_files"]["items"])
+    assert item_schema["type"] == "object"
+    assert item_schema["additionalProperties"] is False
+    assert set(item_schema["required"]) == {"path", "change_origin", "reason"}
+    assert item_schema["properties"]["path"]["type"] == "string"
+    assert item_schema["properties"]["reason"]["type"] == "string"
+    assert item_schema["properties"]["change_origin"]["enum"] == [
+        "committed",
+        "staged",
+        "unstaged",
+    ]
 
 
 def test_build_scout_prompt_has_expected_sections() -> None:

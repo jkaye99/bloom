@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from pydantic import Field
+
+from bloom.models import ChangeOrigin
+from bloom.schema import BloomModel
 from .shared import join_rules, json_only_rules
 
 
@@ -31,16 +35,19 @@ How to prioritize:
 - Prefer evidence-bearing changes over speculative risk.
 """
 
-SCOUT_OUTPUT_SCHEMA = {
-    "priority_files": [
-        {
-            "path": "path/to/file",
-            "change_origin": "committed | staged | unstaged",
-            "reason": "why this file entry deserves deeper review",
-        }
-    ],
-    "summary": "short triage summary",
-}
+
+class ScoutPriorityFileOutput(BloomModel):
+    path: str
+    change_origin: ChangeOrigin
+    reason: str
+
+
+class ScoutOutput(BloomModel):
+    priority_files: list[ScoutPriorityFileOutput]
+    summary: str
+
+
+SCOUT_OUTPUT_SCHEMA = ScoutOutput.model_json_schema()
 
 
 def scout_rules() -> str:

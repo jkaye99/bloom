@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import lorekeeper
+from pydantic import ValidationError
+
+from bloom.schema import BloomModel
 
 
 _COMMON_EXCLUDE_ROOTS = (
@@ -31,30 +33,40 @@ _TEST_ROOT_CANDIDATES = ("tests", "test")
 _SOURCE_ROOT_CANDIDATES = ("src", "app", "lib", "bloom")
 
 
-@dataclass(frozen=True, slots=True)
-class GatherDiagnostic:
+class GatherDiagnostic(BloomModel):
     path: str | None
     message: str
 
 
-@dataclass(frozen=True, slots=True)
-class GatherFailure:
+class GatherFailure(BloomModel):
     path: str
     reason: str
 
 
-@dataclass(frozen=True, slots=True)
-class GatheredFile:
+class GatheredFile(BloomModel):
     path: str
     content: str
     skeleton: Any | None
 
 
-@dataclass(frozen=True, slots=True)
-class GatherResult:
+class GatherResult(BloomModel):
     files: list[GatheredFile]
     failed: list[GatherFailure]
     diagnostics: list[GatherDiagnostic]
+
+    @classmethod
+    def from_raw(cls, raw: Any) -> "GatherResult":
+        return cls.model_validate(raw, from_attributes=True)
+
+
+class RankedComponent(BloomModel):
+    members: list[str]
+    score: int
+    size: int
+
+    @classmethod
+    def from_raw(cls, raw: Any) -> "RankedComponent":
+        return cls.model_validate(raw, from_attributes=True)
 
 
 def _normalize_paths(paths: list[str]) -> list[str]:
@@ -83,32 +95,22 @@ def _existing_dir_names(repo_root: Path, names: tuple[str, ...] | list[str]) -> 
 
 
 def _normalize_gather_result(raw: Any) -> GatherResult:
-    files = [
-        GatheredFile(
-            path=file.path,
-            content=file.content,
-            skeleton=file.skeleton,
-        )
-        for file in raw.files
-    ]
-    failed = [
-        GatherFailure(
-            path=failure.path,
-            reason=failure.reason,
-        )
-        for failure in raw.failed
-    ]
-    diagnostics = [
-        GatherDiagnostic(
-            path=diagnostic.path,
-            message=diagnostic.message,
-        )
-        for diagnostic in raw.diagnostics
-    ]
-    return GatherResult(files=files, failed=failed, diagnostics=diagnostics)
+    return GatherResult.from_raw(raw)
 
 
-def build_analysis_config(repo_root: Path, *, enabled: bool = True):
+def _normalize_ranked_components(raw_components: list[Any]) -> list[RankedComponent]:
+    components: list[RankedComponent] = []
+
+    for raw_component in raw_components:
+        try:
+            components.append(RankedComponent.from_raw(raw_component))
+        except ValidationError:
+            continue
+
+    return components
+
+
+def build_analysis_config(repo_root: Path, *, enabled: bool = True) -> Any | None:
     if not enabled:
         return None
 
@@ -151,6 +153,11 @@ def build_dependency_graph(
         files,
         analysis_config,
     )
+
+
+def ranked_components(graph: Any, limit: int) -> list[RankedComponent]:
+    raw_components = graph.ranked_components(limit)
+    return _normalize_ranked_components(list(raw_components))
 
 
 def skeletonize(path: str, content: str):

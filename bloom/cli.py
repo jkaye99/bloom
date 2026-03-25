@@ -6,8 +6,7 @@ from .app import run_review_job
 from .models import LlmTarget, ReviewLlmTargets
 from .outputs import print_summary, write_outputs
 from .providers.errors import ProviderError
-
-_DEFAULT_LLM = "gemini:gemini-3.1-flash-lite-preview"
+from .settings import load_settings
 
 
 def _parse_llm(value: str) -> LlmTarget:
@@ -18,6 +17,8 @@ def _parse_llm(value: str) -> LlmTarget:
 
 
 def main(argv: list[str] | None = None) -> None:
+    settings = load_settings()
+
     parser = argparse.ArgumentParser(description="First-pass PR reviewer")
     parser.add_argument(
         "--repo",
@@ -37,7 +38,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument(
         "--llm",
-        default=_DEFAULT_LLM,
+        default=settings.default_llm,
         metavar="PROVIDER:MODEL",
         type=_parse_llm,
         help=(
@@ -46,66 +47,69 @@ def main(argv: list[str] | None = None) -> None:
             "Format: provider:model "
             "(e.g. gemini:gemini-2.5-flash or ollama:qwen3-code:30b "
             "or openai_compatible:devstral-small-2:24b). "
-            f"Default: {_DEFAULT_LLM}"
+            f"Default: {settings.default_llm}"
         ),
     )
     parser.add_argument(
         "--scout-llm",
-        default=None,
+        default=settings.scout_llm,
         metavar="PROVIDER:MODEL",
         type=_parse_llm,
         help="LLM for the scout (triage) stage. Defaults to --llm.",
     )
     parser.add_argument(
         "--scholar-llm",
-        default=None,
+        default=settings.scholar_llm,
         metavar="PROVIDER:MODEL",
         type=_parse_llm,
         help="LLM for the scholar (deep analysis) stage. Defaults to --llm.",
     )
     parser.add_argument(
         "--scribe-llm",
-        default=None,
+        default=settings.scribe_llm,
         metavar="PROVIDER:MODEL",
         type=_parse_llm,
         help="LLM for the scribe (report writing) stage. Defaults to --llm.",
     )
     parser.add_argument(
         "--json-out",
-        default="review.json",
+        default=settings.json_out,
         help="Path to write structured review output",
     )
     parser.add_argument(
         "--md-out",
-        default="review.md",
+        default=settings.md_out,
         help="Path to write markdown review output",
     )
     parser.add_argument(
         "--packet-out",
-        default="review_packet.json",
+        default=settings.packet_out,
         help="Path to write the analysis packet",
     )
     parser.add_argument(
-        "--include_lockfiles",
-        action="store_true",
-        help="Include lockfiles like Cargo.lock in review input",
-    )
-    parser.add_argument(
         "--debug-llm-out",
-        default="review_llm_debug.json",
+        default=settings.debug_llm_out,
         help="Path to write scout/scholar intermediate outputs",
     )
     parser.add_argument(
-        "--no-repo-aware-analysis-config",
+        "--include-lockfiles",
+        "--include_lockfiles",
+        dest="include_lockfiles",
+        action=argparse.BooleanOptionalAction,
+        default=settings.include_lockfiles,
+        help="Include lockfiles like Cargo.lock in review input",
+    )
+    parser.add_argument(
+        "--repo-aware-analysis-config",
         dest="repo_aware_analysis_config",
-        action="store_false",
+        action=argparse.BooleanOptionalAction,
+        default=settings.repo_aware_analysis_config,
         help=(
-            "Disable Bloom's conservative repo-aware Lorekeeper analysis config. "
-            "By default Bloom excludes common noisy roots like node_modules, dist, "
-            "build, target, .venv, and vendor when they exist."
+            "Enable Bloom's conservative repo-aware Lorekeeper analysis config. "
+            "This excludes common noisy roots like node_modules, dist, build, "
+            "target, .venv, and vendor when they exist."
         ),
     )
-    parser.set_defaults(repo_aware_analysis_config=True)
 
     args = parser.parse_args(argv)
 
@@ -124,6 +128,7 @@ def main(argv: list[str] | None = None) -> None:
             llms=llms,
             include_lockfiles=args.include_lockfiles,
             repo_aware_analysis_config=args.repo_aware_analysis_config,
+            settings=settings,
         )
     except ProviderError as exc:
         raise SystemExit(f"Provider error: {exc}") from exc

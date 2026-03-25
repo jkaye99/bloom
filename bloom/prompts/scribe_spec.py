@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from pydantic import Field
+
+from bloom.models import ConfidenceLevel, FindingCategory, RiskLevel
+from bloom.schema import BloomModel
 from .shared import join_rules, json_only_rules
 
 
@@ -48,31 +52,32 @@ Confidence guidance:
 - low: the finding is a cautious warning grounded in specific evidence and should be framed as something to verify
 """
 
-SCRIBE_OUTPUT_SCHEMA = {
-    "summary": "string",
-    "overall_risk": "low | medium | high",
-    "findings": [
-        {
-            "category": "runtime_configuration | correctness | maintainability | architecture | api_contract | testing",
-            "severity": "low | medium | high",
-            "file": "path/to/file",
-            "title": "short issue title",
-            "evidence": "specific observed evidence from the packet or scholar notes",
-            "explanation": "why this matters",
-            "suggestion": "recommended follow-up or question for the author",
-            "confidence": "low | medium | high",
-        }
-    ],
-    "missing_tests": [
-        {
-            "file": "path/to/file",
-            "reason": "what appears untested",
-        }
-    ],
-    "architectural_notes": [
-        "important system-level observation"
-    ],
-}
+
+class ScribeFindingOutput(BloomModel):
+    category: FindingCategory
+    severity: RiskLevel
+    file: str
+    title: str
+    evidence: str
+    explanation: str
+    suggestion: str
+    confidence: ConfidenceLevel
+
+
+class MissingTestOutput(BloomModel):
+    file: str
+    reason: str
+
+
+class ScribeOutput(BloomModel):
+    summary: str
+    overall_risk: RiskLevel
+    findings: list[ScribeFindingOutput]
+    missing_tests: list[MissingTestOutput]
+    architectural_notes: list[str]
+
+
+SCRIBE_OUTPUT_SCHEMA = ScribeOutput.model_json_schema()
 
 
 def scribe_rules() -> str:
