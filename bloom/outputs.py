@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .models import ReviewDebugArtifact, ReviewDebugModels
 from .reporter import to_markdown
 
 if TYPE_CHECKING:
@@ -19,12 +19,12 @@ def write_outputs(
     debug_llm_out: str | Path = "review_llm_debug.json",
 ) -> None:
     Path(packet_out).write_text(
-        json.dumps(run.packet.to_dict(), indent=2),
+        run.packet.model_dump_json(indent=2),
         encoding="utf-8",
     )
 
     Path(json_out).write_text(
-        json.dumps(run.result.to_dict(), indent=2),
+        run.result.model_dump_json(indent=2),
         encoding="utf-8",
     )
 
@@ -33,19 +33,17 @@ def write_outputs(
         encoding="utf-8",
     )
 
-    Path(debug_llm_out).write_text(
-        json.dumps(
-            {
-                "models": {
-                    "scout": str(run.scout_target),
-                    "scholar": str(run.scholar_target),
-                    "scribe": str(run.scribe_target),
-                },
-                "scout": run.scout_result.to_dict(),
-                "scholar": run.scholar_result.to_dict(),
-            },
-            indent=2,
+    debug_artifact = ReviewDebugArtifact(
+        models=ReviewDebugModels(
+            scout=str(run.scout_target),
+            scholar=str(run.scholar_target),
+            scribe=str(run.scribe_target),
         ),
+        scout=run.scout_result,
+        scholar=run.scholar_result,
+    )
+    Path(debug_llm_out).write_text(
+        debug_artifact.model_dump_json(indent=2),
         encoding="utf-8",
     )
 

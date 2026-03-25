@@ -5,24 +5,28 @@ from typing import Any
 
 import ollama
 
-from .base import ReviewerProvider
+from .base import JsonModeProvider
+from .config import JsonMode, NativeJsonMode
 from .errors import (
     ProviderConfigError,
     ProviderRequestError,
     ProviderResponseError,
 )
-from .json_utils import try_parse_json
 
 
 DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434"
 MAX_REPAIR_RESPONSE_CHARS = 4000
 
 
-class OllamaProvider(ReviewerProvider):
+class OllamaProvider(JsonModeProvider):
+    default_json_mode = NativeJsonMode()
+    json_retry_failure_message = "Failed to parse Ollama JSON response after retry."
+
     def __init__(
         self,
         model: str = "llama3.1",
         base_url: str | None = None,
+        json_mode: JsonMode | None = None,
     ) -> None:
         resolved_base_url = (
             base_url
@@ -33,6 +37,7 @@ class OllamaProvider(ReviewerProvider):
         self.model = model
         self.base_url = resolved_base_url.rstrip("/")
         self.client = ollama.Client(host=self.base_url)
+        self.json_mode = self._resolve_json_mode(json_mode)
 
     @property
     def provider_name(self) -> str:
@@ -42,65 +47,33 @@ class OllamaProvider(ReviewerProvider):
     def model_name(self) -> str:
         return self.model
 
+    def _generate_text_for_json(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        native_json_mode: bool,
+    ) -> str:
+        response = self._chat(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            format="json" if native_json_mode else None,
+        )
+
+        text = self._extract_message_text(response)
+        if not text:
+            if native_json_mode:
+                raise ProviderResponseError("Ollama returned an empty JSON response.")
+            raise ProviderResponseError("Ollama returned an empty response.")
+
+        return text.strip()
+
     def generate_text(
         self,
         *,
         system_prompt: str,
         user_prompt: str,
     ) -> str:
-        response = self._chat(
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-            format=None,
-        )
-
-        text = self._extract_message_text(response)
-        if not text:
-            raise ProviderResponseError("Ollama returned an empty response.")
-
-        return text.strip()
-
-    def generate_json(
-        self,
-        *,
-        system_prompt: str,
-        user_prompt: str,
-    ) -> dict[str, Any]:
-        response = self._chat(
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-            format="json",
-        )
-
-        text = self._extract_message_text(response)
-        if not text:
-            raise ProviderResponseError("Ollama returned an empty JSON response.")
-
-        parsed = try_parse_json(text)
-        if parsed is not None:
-            return parsed
-
-        repair_prompt = (
-            "Reformat your previous response into valid JSON only.\n\n"
-            "Do not include prose, markdown, headings, or code fences.\n"
-            "Return exactly one JSON object.\n\n"
-            "Previous response:\n"
-            f"{text[:MAX_REPAIR_RESPONSE_CHARS]}"
-        )
-
-        repaired_text = self.generate_text(
-            system_prompt=system_prompt,
-            user_prompt=repair_prompt,
-        )
-        repaired = try_parse_json(repaired_text)
-        if repaired is not None:
-            return repaired
-
-        raise ProviderResponseError(
-            "Failed to parse Ollama JSON response after retry.\n\n"
-            f"First response:\n{text}\n\n"
-            f"Retry response:\n{repaired_text}"
-        )
+        return self._generate_text_for_json(system_prompt, user_prompt, False)
 
     def _chat(
         self,

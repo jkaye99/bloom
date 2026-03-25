@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import pytest
+
 from bloom.models import (
     ChangedFile,
     FileImpact,
     ReviewPacket,
 )
 from bloom.providers.base import ReviewerProvider
+from bloom.providers.errors import ProviderResponseError
 from bloom.review import run_review_pipeline
 
 
@@ -84,14 +87,8 @@ _SCRIBE_RESPONSE = {
 }
 
 
-def test_run_review_pipeline_orchestrates_three_stage_review(monkeypatch) -> None:
-    import bloom.review as review_module
-
-    scout_provider = FakeProvider([_SCOUT_RESPONSE])
-    scholar_provider = FakeProvider([_SCHOLAR_RESPONSE])
-    scribe_provider = FakeProvider([_SCRIBE_RESPONSE])
-
-    packet = ReviewPacket(
+def make_packet() -> ReviewPacket:
+    return ReviewPacket(
         repo_root=".",
         base_ref="main",
         merge_base="abc123",
@@ -128,6 +125,16 @@ def test_run_review_pipeline_orchestrates_three_stage_review(monkeypatch) -> Non
         neighbors=[],
         summary="Packet summary",
     )
+
+
+def test_run_review_pipeline_orchestrates_three_stage_review(monkeypatch) -> None:
+    import bloom.review as review_module
+
+    scout_provider = FakeProvider([_SCOUT_RESPONSE])
+    scholar_provider = FakeProvider([_SCHOLAR_RESPONSE])
+    scribe_provider = FakeProvider([_SCRIBE_RESPONSE])
+
+    packet = make_packet()
 
     captured: dict[str, object] = {}
 
@@ -186,8 +193,8 @@ def test_run_review_pipeline_orchestrates_three_stage_review(monkeypatch) -> Non
     assert captured["scholar_priorities"] == [("bloom/app.py", "committed")]
     assert captured["scribe_priorities"] == [("bloom/app.py", "committed")]
 
-    assert captured["scribe_scout"] == scout_result.to_dict()
-    assert captured["scribe_scholar"] == scholar_result.to_dict()
+    assert captured["scribe_scout"] == scout_result.model_dump()
+    assert captured["scribe_scholar"] == scholar_result.model_dump()
 
     assert final_result.summary == "Final review summary"
     assert final_result.overall_risk == "medium"
@@ -201,3 +208,62 @@ def test_run_review_pipeline_orchestrates_three_stage_review(monkeypatch) -> Non
     assert scholar_result.summary == "Scholar summary"
     assert len(scholar_result.notes) == 1
     assert scholar_result.notes[0].file == "bloom/app.py"
+
+
+def test_run_review_pipeline_raises_clear_error_for_invalid_scout_payload() -> None:
+    scout_provider = FakeProvider(
+        [
+            {
+                "summary": "Scout summary",
+                "priority_files": [
+                    {
+                        "path": "bloom/app.py",
+                        "change_origin": "not-valid",
+                        "reason": "bad enum",
+                    }
+                ],
+            }
+        ]
+    )
+    scholar_provider = FakeProvider([])
+    scribe_provider = FakeProvider([])
+
+    with pytest.raises(ProviderResponseError) as exc_info:
+        run_review_pipeline(
+            scout_provider=scout_provider,
+            scholar_provider=scholar_provider,
+            scribe_provider=scribe_provider,
+            packet=make_packet(),
+        )
+
+    message = str(exc_info.value)
+    assert "Scout response did not match expected schema." in message
+    assert "priority_files.0.change_origin" in message
+
+
+def test_run_review_pipeline_raises_clear_error_for_invalid_scribe_payload() -> None:
+    scout_provider = FakeProvider([_SCOUT_RESPONSE])
+    scholar_provider = FakeProvider([_SCHOLAR_RESPONSE])
+    scribe_provider = FakeProvider(
+        [
+            {
+                "summary": "Final review summary",
+                "overall_risk": "not-valid",
+                "findings": [],
+                "missing_tests": [],
+                "architectural_notes": [],
+            }
+        ]
+    )
+
+    with pytest.raises(ProviderResponseError) as exc_info:
+        run_review_pipeline(
+            scout_provider=scout_provider,
+            scholar_provider=scholar_provider,
+            scribe_provider=scribe_provider,
+            packet=make_packet(),
+        )
+
+    message = str(exc_info.value)
+    assert "Scribe response did not match expected schema." in message
+    assert "overall_risk" in message

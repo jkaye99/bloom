@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from bloom.models import ChangedFile
+from bloom.settings import BloomSettings
 
 
 def make_changed(
@@ -24,6 +25,10 @@ def make_changed(
     )
 
 
+def make_settings(**kwargs) -> BloomSettings:
+    return BloomSettings(**kwargs)
+
+
 def _simple_pipeline(*, scout_provider, scholar_provider, scribe_provider, packet):
     return object(), object(), object()
 
@@ -38,6 +43,8 @@ def test_run_review_job_builds_and_passes_analysis_config_by_default(
     packet = object()
     sentinel_config = object()
 
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "main")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
@@ -60,7 +67,7 @@ def test_run_review_job_builds_and_passes_analysis_config_by_default(
         return packet
 
     monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
-    monkeypatch.setattr(app_module, "create_provider_for_target", lambda target: object())
+    monkeypatch.setattr(app_module, "create_provider_for_target", lambda target, settings=None: object())
     monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
     monkeypatch.setattr(
         app_module,
@@ -86,6 +93,8 @@ def test_run_review_job_can_disable_repo_aware_analysis_config(
     changed_files = [make_changed(path="bloom/app.py", patch="patch")]
     packet = object()
 
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "main")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
@@ -108,7 +117,7 @@ def test_run_review_job_can_disable_repo_aware_analysis_config(
         return packet
 
     monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
-    monkeypatch.setattr(app_module, "create_provider_for_target", lambda target: object())
+    monkeypatch.setattr(app_module, "create_provider_for_target", lambda target, settings=None: object())
     monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
     monkeypatch.setattr(
         app_module,

@@ -26,9 +26,7 @@ from .models import (
 from .providers.base import ReviewerProvider
 from .providers.factory import create_provider_for_target
 from .review import run_review_pipeline
-
-_DEFAULT_TARGET = LlmTarget(provider="gemini", model="gemini-3.1-flash-lite-preview")
-_DEFAULT_LLM_TARGETS = ReviewLlmTargets.with_fallbacks(default=_DEFAULT_TARGET)
+from .settings import BloomSettings, load_settings
 
 
 @dataclass(slots=True)
@@ -64,10 +62,32 @@ def run_review_job(
     repo: str | Path = ".",
     base: str | None = None,
     mode: str = "all",
-    llms: ReviewLlmTargets = _DEFAULT_LLM_TARGETS,
-    include_lockfiles: bool = False,
-    repo_aware_analysis_config: bool = True,
+    llms: ReviewLlmTargets | None = None,
+    include_lockfiles: bool | None = None,
+    repo_aware_analysis_config: bool | None = None,
+    settings: BloomSettings | None = None,
 ) -> ReviewRun:
+    """Run a full Bloom review job.
+
+    Precedence is:
+
+    1. explicit function arguments
+    2. values from the provided settings object
+    3. values from the globally loaded default settings
+    """
+    resolved_settings = settings or load_settings()
+    resolved_llms = llms or resolved_settings.review_llm_targets()
+    resolved_include_lockfiles = (
+        include_lockfiles
+        if include_lockfiles is not None
+        else resolved_settings.include_lockfiles
+    )
+    resolved_repo_aware_analysis_config = (
+        repo_aware_analysis_config
+        if repo_aware_analysis_config is not None
+        else resolved_settings.repo_aware_analysis_config
+    )
+
     repo_root = discover_repo_root(Path(repo))
     branch = current_branch(repo_root)
 
@@ -93,7 +113,7 @@ def run_review_job(
         repo_root,
         mode=mode,
         base_ref=base_ref if base_ref != "(not used)" else "main",
-        include_lockfiles=include_lockfiles,
+        include_lockfiles=resolved_include_lockfiles,
     )
 
     if not changed_files:
@@ -103,9 +123,19 @@ def run_review_job(
 
     memory_state = load_memory(repo_root)
     memory_summary = summarize_memory(memory_state)
+    architectural_memory = (
+        memory_summary.model_dump()
+        if hasattr(memory_summary, "model_dump")
+        else memory_summary
+    )
+    memory_runs_before = (
+        memory_summary.runs
+        if hasattr(memory_summary, "runs")
+        else int(memory_summary.get("runs", 0))
+    )
     analysis_config = build_analysis_config(
         repo_root,
-        enabled=repo_aware_analysis_config,
+        enabled=resolved_repo_aware_analysis_config,
     )
 
     packet = build_review_packet(
@@ -114,7 +144,7 @@ def run_review_job(
         merge_base=merge_base,
         changed_files=changed_files,
         review_mode=mode,
-        architectural_memory=memory_summary,
+        architectural_memory=architectural_memory,
         analysis_config=analysis_config,
     )
 
@@ -123,14 +153,17 @@ def run_review_job(
     def provider_for(target: LlmTarget) -> ReviewerProvider:
         cached = provider_cache.get(target)
         if cached is None:
-            cached = create_provider_for_target(target)
+            cached = create_provider_for_target(
+                target,
+                settings=resolved_settings,
+            )
             provider_cache[target] = cached
         return cached
 
     result, scout_result, scholar_result = run_review_pipeline(
-        scout_provider=provider_for(llms.scout),
-        scholar_provider=provider_for(llms.scholar),
-        scribe_provider=provider_for(llms.scribe),
+        scout_provider=provider_for(resolved_llms.scout),
+        scholar_provider=provider_for(resolved_llms.scholar),
+        scribe_provider=provider_for(resolved_llms.scribe),
         packet=packet,
     )
 
@@ -143,10 +176,10 @@ def run_review_job(
         base_ref=base_ref,
         merge_base=merge_base,
         changed_files=changed_files,
-        memory_runs_before=int(memory_summary.get("runs", 0)),
+        memory_runs_before=memory_runs_before,
         packet=packet,
         result=result,
         scout_result=scout_result,
         scholar_result=scholar_result,
-        llms=llms,
+        llms=resolved_llms,
     )

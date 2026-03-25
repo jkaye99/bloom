@@ -55,9 +55,7 @@ def to_markdown(result: ReviewResult) -> str:
         lines.append("## Missing Tests")
         lines.append("")
         for item in result.missing_tests:
-            file = item.get("file", "unknown")
-            reason = item.get("reason", "")
-            lines.append(f"- `{file}` — {reason}")
+            lines.append(f"- `{item.file}` — {item.reason}")
         lines.append("")
 
     if result.architectural_notes:

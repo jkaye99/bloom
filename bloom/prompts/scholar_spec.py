@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from pydantic import Field
+
+from bloom.models import ChangeOrigin
+from bloom.schema import BloomModel
 from .shared import join_rules, json_only_rules
 
 
@@ -50,24 +54,21 @@ Writing expectations:
 - When confidence is limited, make the uncertainty explicit instead of overstating the claim.
 """
 
-SCHOLAR_OUTPUT_SCHEMA = {
-    "summary": "string",
-    "notes": [
-        {
-            "file": "path/to/file",
-            "change_origin": "committed | staged | unstaged",
-            "observations": [
-                "specific technical observation grounded in the packet"
-            ],
-            "observed_risks": [
-                "concrete risk or grounded caution with specific evidence"
-            ],
-            "suggested_followups": [
-                "targeted follow-up question, validation step, or test idea"
-            ],
-        }
-    ],
-}
+
+class ScholarNoteOutput(BloomModel):
+    file: str
+    change_origin: ChangeOrigin
+    observations: list[str]
+    observed_risks: list[str]
+    suggested_followups: list[str]
+
+
+class ScholarOutput(BloomModel):
+    summary: str
+    notes: list[ScholarNoteOutput]
+
+
+SCHOLAR_OUTPUT_SCHEMA = ScholarOutput.model_json_schema()
 
 
 def scholar_rules() -> str:

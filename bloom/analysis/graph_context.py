@@ -45,20 +45,13 @@ def component_map(graph: Any) -> dict[str, tuple[int, int, list[str]]]:
     mapping: dict[str, tuple[int, int, list[str]]] = {}
 
     try:
-        components = graph.ranked_components(200)
+        components = lorekeeper_adapter.ranked_components(graph, 200)
     except Exception:
         return mapping
 
     for component in components:
-        try:
-            members = list(component.members)
-            score = int(component.score)
-            size = int(component.size)
-        except Exception:
-            continue
-
-        for member in members:
-            mapping[member] = (score, size, members)
+        for member in component.members:
+            mapping[member] = (component.score, component.size, component.members)
 
     return mapping
 

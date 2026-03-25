@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+from bloom.models import LlmTarget, ReviewLlmTargets
+from bloom.providers.config import (
+    GeminiProviderConfig,
+    NativeJsonMode,
+    OllamaProviderConfig,
+    OpenAICompatibleProviderConfig,
+    PromptOnlyJsonMode,
+)
+from bloom.settings import BloomSettings
+
+
+def test_bloom_settings_parses_llm_targets_from_init_strings() -> None:
+    settings = BloomSettings(
+        default_llm="gemini:gemini-2.5-flash",
+        scout_llm="gemini:gemini-2.5-flash-lite",
+        scholar_llm="openai_compatible:gpt-4.1-mini",
+        scribe_llm="ollama:qwen3-code:30b",
+    )
+
+    assert settings.default_llm == LlmTarget(provider="gemini", model="gemini-2.5-flash")
+    assert settings.scout_llm == LlmTarget(provider="gemini", model="gemini-2.5-flash-lite")
+    assert settings.scholar_llm == LlmTarget(provider="openai_compatible", model="gpt-4.1-mini")
+    assert settings.scribe_llm == LlmTarget(provider="ollama", model="qwen3-code:30b")
+
+
+def test_bloom_settings_builds_review_llm_targets_with_fallbacks() -> None:
+    settings = BloomSettings(
+        default_llm="gemini:gemini-2.5-flash",
+        scholar_llm="gemini:gemini-2.5-pro",
+    )
+
+    assert settings.review_llm_targets() == ReviewLlmTargets(
+        scout=LlmTarget(provider="gemini", model="gemini-2.5-flash"),
+        scholar=LlmTarget(provider="gemini", model="gemini-2.5-pro"),
+        scribe=LlmTarget(provider="gemini", model="gemini-2.5-flash"),
+    )
+
+
+def test_bloom_settings_reads_provider_specific_env(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "gem-key")
+    monkeypatch.setenv("BLOOM_OLLAMA_BASE_URL", "http://ollama.internal:11434")
+    monkeypatch.setenv("BLOOM_OPENAI_API_KEY", "openai-key")
+    monkeypatch.setenv("BLOOM_OPENAI_BASE_URL", "https://example.invalid/v1")
+
+    settings = BloomSettings()
+
+    assert settings.gemini.api_key == "gem-key"
+    assert settings.ollama.base_url == "http://ollama.internal:11434"
+    assert settings.openai_compatible.api_key == "openai-key"
+    assert settings.openai_compatible.base_url == "https://example.invalid/v1"
+
+
+def test_bloom_settings_reads_top_level_env(monkeypatch) -> None:
+    monkeypatch.setenv("BLOOM_DEFAULT_LLM", "gemini:gemini-2.5-flash")
+    monkeypatch.setenv("BLOOM_INCLUDE_LOCKFILES", "true")
+    monkeypatch.setenv("BLOOM_REPO_AWARE_ANALYSIS_CONFIG", "false")
+    monkeypatch.setenv("BLOOM_JSON_OUT", "custom-review.json")
+
+    settings = BloomSettings()
+
+    assert settings.default_llm == LlmTarget(provider="gemini", model="gemini-2.5-flash")
+    assert settings.include_lockfiles is True
+    assert settings.repo_aware_analysis_config is False
+    assert settings.json_out == "custom-review.json"
+
+
+def test_bloom_settings_builds_variant_provider_configs() -> None:
+    settings = BloomSettings(
+        gemini={"api_key": "gem-key"},
+        ollama={"base_url": "http://ollama.internal:11434"},
+        openai_compatible={
+            "api_key": "openai-key",
+            "base_url": "https://example.invalid/v1",
+        },
+    )
+
+    assert settings.provider_config_for(
+        LlmTarget(provider="gemini", model="gemini-2.5-pro")
+    ) == GeminiProviderConfig(
+        provider="gemini",
+        model="gemini-2.5-pro",
+        api_key="gem-key",
+        json_mode=PromptOnlyJsonMode(),
+    )
+    assert settings.provider_config_for(
+        LlmTarget(provider="ollama", model="qwen3-code:30b")
+    ) == OllamaProviderConfig(
+        provider="ollama",
+        model="qwen3-code:30b",
+        base_url="http://ollama.internal:11434",
+        json_mode=NativeJsonMode(),
+    )
+    assert settings.provider_config_for(
+        LlmTarget(provider="openai", model="gpt-4.1-mini")
+    ) == OpenAICompatibleProviderConfig(
+        provider="openai_compatible",
+        model="gpt-4.1-mini",
+        api_key="openai-key",
+        base_url="https://example.invalid/v1",
+        json_mode=PromptOnlyJsonMode(),
+    )

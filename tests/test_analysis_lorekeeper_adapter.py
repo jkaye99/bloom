@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
 from bloom.analysis import lorekeeper_adapter
 
@@ -99,6 +100,37 @@ def test_build_dependency_graph_uses_config_aware_api_when_config_provided(
     assert graph is fake_graph
 
 
+def test_ranked_components_normalizes_raw_component_objects() -> None:
+    graph = SimpleNamespace(
+        ranked_components=lambda limit: [
+            SimpleNamespace(members=["a.py", "b.py"], score=7, size=2),
+            SimpleNamespace(members=["c.py"], score="3", size="1"),
+        ]
+    )
+
+    components = lorekeeper_adapter.ranked_components(graph, 200)
+
+    assert components == [
+        lorekeeper_adapter.RankedComponent(members=["a.py", "b.py"], score=7, size=2),
+        lorekeeper_adapter.RankedComponent(members=["c.py"], score=3, size=1),
+    ]
+
+
+def test_ranked_components_skips_malformed_component_objects() -> None:
+    graph = SimpleNamespace(
+        ranked_components=lambda limit: [
+            SimpleNamespace(members=["good.py"], score=5, size=1),
+            SimpleNamespace(members=["bad.py"], size=1),
+        ]
+    )
+
+    components = lorekeeper_adapter.ranked_components(graph, 200)
+
+    assert components == [
+        lorekeeper_adapter.RankedComponent(members=["good.py"], score=5, size=1),
+    ]
+
+
 def test_skeletonize_delegates_to_lorekeeper(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -181,6 +213,33 @@ def test_gather_files_normalizes_lorekeeper_result(
             ),
         ],
     )
+    assert isinstance(result.files[0], lorekeeper_adapter.GatheredFile)
+    assert isinstance(result.failed[0], lorekeeper_adapter.GatherFailure)
+    assert isinstance(result.diagnostics[0], lorekeeper_adapter.GatherDiagnostic)
+
+
+def test_gather_files_raises_validation_error_for_malformed_lorekeeper_result(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    raw = SimpleNamespace(
+        files=[
+            SimpleNamespace(path="a.py", skeleton="SKEL_A"),
+        ],
+        failed=[],
+        diagnostics=[],
+    )
+
+    monkeypatch.setattr(
+        lorekeeper_adapter.lorekeeper,
+        "gather_files",
+        lambda repo_root, files: raw,
+    )
+
+    with pytest.raises(ValidationError) as exc_info:
+        lorekeeper_adapter.gather_files(tmp_path, ["a.py"])
+
+    assert "files.0.content" in str(exc_info.value)
 
 
 def test_build_analysis_config_returns_none_when_disabled(tmp_path: Path) -> None:

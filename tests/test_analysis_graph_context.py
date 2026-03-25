@@ -161,6 +161,28 @@ def test_component_map_builds_member_mapping_from_ranked_components() -> None:
     }
 
 
+def test_component_map_skips_malformed_components() -> None:
+    graph = SimpleNamespace(
+        ranked_components=lambda limit: [
+            SimpleNamespace(
+                members=["good.py"],
+                score=5,
+                size=1,
+            ),
+            SimpleNamespace(
+                members=["bad.py"],
+                size=1,
+            ),
+        ]
+    )
+
+    mapping = component_map(graph)
+
+    assert mapping == {
+        "good.py": (5, 1, ["good.py"]),
+    }
+
+
 def test_component_map_returns_empty_on_ranked_components_exception() -> None:
     class BadGraph:
         def ranked_components(self, limit: int):

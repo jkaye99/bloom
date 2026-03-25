@@ -5,13 +5,18 @@ from pathlib import Path
 
 from bloom.memory import (
     _default_state,
-    _normalize_state,
     load_memory,
     state_path,
     summarize_memory,
     update_memory,
 )
-from bloom.models import FileImpact, ReviewFinding, ReviewPacket, ReviewResult
+from bloom.models import (
+    FileImpact,
+    MemoryState,
+    ReviewFinding,
+    ReviewPacket,
+    ReviewResult,
+)
 
 
 def make_packet(*, impacts: list[FileImpact]) -> ReviewPacket:
@@ -49,7 +54,8 @@ def test_state_path_points_to_bloom_state_json(tmp_path: Path) -> None:
 def test_default_state_has_expected_shape() -> None:
     state = _default_state()
 
-    assert state == {
+    assert isinstance(state, MemoryState)
+    assert state.model_dump() == {
         "version": 1,
         "runs": 0,
         "files": {},
@@ -98,7 +104,7 @@ def test_load_memory_returns_default_for_wrong_version(tmp_path: Path) -> None:
 def test_load_memory_returns_default_for_invalid_json(tmp_path: Path) -> None:
     path = state_path(tmp_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("{ not valid json", encoding="utf-8")
+    path.write_text('{ not valid json', encoding="utf-8")
 
     state = load_memory(tmp_path)
 
@@ -120,81 +126,91 @@ def test_load_memory_returns_valid_state_when_shape_and_version_match(tmp_path: 
 
     state = load_memory(tmp_path)
 
-    assert state == expected
+    assert state.version == 1
+    assert state.runs == 3
+    assert state.recurring_finding_counts == {"architecture::x": 1}
+    assert state.recent_architectural_notes == ["note 1"]
+    assert state.files["bloom/app.py"].times_seen == 2
+    assert state.files["bloom/app.py"].times_high_risk == 0
+    assert state.files["bloom/app.py"].times_high_focus == 0
+    assert state.files["bloom/app.py"].max_risk_score == 0
+    assert state.files["bloom/app.py"].max_review_focus_score == 0
+    assert state.files["bloom/app.py"].last_change_origin == ""
 
 
-def test_normalize_state_returns_default_for_non_dict() -> None:
-    assert _normalize_state([]) == _default_state()  # type: ignore[arg-type]
-
-
-def test_normalize_state_preserves_known_fields_and_coerces_collections() -> None:
-    state = _normalize_state(
-        {
-            "runs": "7",
-            "files": {"bloom/app.py": {"times_seen": 1}},
-            "recurring_finding_counts": {"architecture::x": 2},
-            "recent_architectural_notes": ("a", "b"),
-            "ignored_extra": "value",
-        }
+def test_load_memory_returns_default_for_hidden_type_coercion_in_persisted_state(tmp_path: Path) -> None:
+    path = state_path(tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "runs": "7",
+                "files": {"bloom/app.py": {"times_seen": 1}},
+                "recurring_finding_counts": {},
+                "recent_architectural_notes": [],
+            }
+        ),
+        encoding="utf-8",
     )
 
-    assert state["version"] == 1
-    assert state["runs"] == 7
-    assert state["files"] == {"bloom/app.py": {"times_seen": 1}}
-    assert state["recurring_finding_counts"] == {"architecture::x": 2}
-    assert state["recent_architectural_notes"] == ["a", "b"]
+    state = load_memory(tmp_path)
+
+    assert state == _default_state()
 
 
 def test_summarize_memory_sorts_hotspots_and_recurring_titles_and_trims_notes() -> None:
-    state = {
-        "version": 1,
-        "runs": 4,
-        "files": {
-            "b.py": {
-                "times_seen": 3,
-                "times_high_risk": 1,
-                "times_high_focus": 2,
-                "max_risk_score": 7,
-                "max_review_focus_score": 8,
+    state = MemoryState.model_validate(
+        {
+            "version": 1,
+            "runs": 4,
+            "files": {
+                "b.py": {
+                    "times_seen": 3,
+                    "times_high_risk": 1,
+                    "times_high_focus": 2,
+                    "max_risk_score": 7,
+                    "max_review_focus_score": 8,
+                },
+                "a.py": {
+                    "times_seen": 10,
+                    "times_high_risk": 3,
+                    "times_high_focus": 2,
+                    "max_risk_score": 9,
+                    "max_review_focus_score": 9,
+                },
+                "c.py": {
+                    "times_seen": 1,
+                    "times_high_risk": 0,
+                    "times_high_focus": 0,
+                    "max_risk_score": 1,
+                    "max_review_focus_score": 1,
+                },
             },
-            "a.py": {
-                "times_seen": 10,
-                "times_high_risk": 3,
-                "times_high_focus": 2,
-                "max_risk_score": 9,
-                "max_review_focus_score": 9,
+            "recurring_finding_counts": {
+                "z::Z finding": 1,
+                "a::A finding": 3,
+                "b::B finding": 3,
             },
-            "c.py": {
-                "times_seen": 1,
-                "times_high_risk": 0,
-                "times_high_focus": 0,
-                "max_risk_score": 1,
-                "max_review_focus_score": 1,
-            },
-        },
-        "recurring_finding_counts": {
-            "z::Z finding": 1,
-            "a::A finding": 3,
-            "b::B finding": 3,
-        },
-        "recent_architectural_notes": [f"note {i}" for i in range(15)],
-    }
+            "recent_architectural_notes": [f"note {i}" for i in range(15)],
+        }
+    )
 
     summary = summarize_memory(state)
 
-    assert summary["runs"] == 4
+    assert summary.runs == 4
 
-    hotspots = summary["known_hotspots"]
-    assert [item["path"] for item in hotspots] == ["a.py", "b.py", "c.py"]
+    hotspots = summary.known_hotspots
+    assert [item.path for item in hotspots] == ["a.py", "b.py", "c.py"]
 
-    recurring_titles = summary["recurring_finding_titles"]
+    recurring_titles = [item.model_dump() for item in summary.recurring_finding_titles]
     assert recurring_titles == [
         {"title": "a::A finding", "count": 3},
         {"title": "b::B finding", "count": 3},
         {"title": "z::Z finding", "count": 1},
     ]
 
-    assert summary["recent_architectural_notes"] == [f"note {i}" for i in range(5, 15)]
+    assert summary.recent_architectural_notes == [f"note {i}" for i in range(5, 15)]
 
 
 def test_update_memory_creates_state_file_and_updates_counts(tmp_path: Path) -> None:
@@ -260,22 +276,25 @@ def test_update_memory_creates_state_file_and_updates_counts(tmp_path: Path) -> 
     assert persisted["recent_architectural_notes"] == ["note one", "note two"]
 
 
-def test_update_memory_normalizes_existing_state_before_updating(tmp_path: Path) -> None:
-    raw_state = {
-        "runs": "2",
-        "files": {
-            "bloom/app.py": {
-                "times_seen": "4",
-                "times_high_risk": "1",
-                "times_high_focus": "1",
-                "max_risk_score": "5",
-                "max_review_focus_score": "5",
-                "last_change_origin": "committed",
-            }
-        },
-        "recurring_finding_counts": {"architecture::Factory risk": "2"},
-        "recent_architectural_notes": ["old note"],
-    }
+def test_update_memory_updates_existing_strict_state(tmp_path: Path) -> None:
+    state = MemoryState.model_validate(
+        {
+            "version": 1,
+            "runs": 2,
+            "files": {
+                "bloom/app.py": {
+                    "times_seen": 4,
+                    "times_high_risk": 1,
+                    "times_high_focus": 1,
+                    "max_risk_score": 5,
+                    "max_review_focus_score": 5,
+                    "last_change_origin": "committed",
+                }
+            },
+            "recurring_finding_counts": {"architecture::Factory risk": 2},
+            "recent_architectural_notes": ["old note"],
+        }
+    )
 
     packet = make_packet(
         impacts=[
@@ -304,7 +323,7 @@ def test_update_memory_normalizes_existing_state_before_updating(tmp_path: Path)
         architectural_notes=["new note"],
     )
 
-    update_memory(tmp_path, raw_state, packet, result)
+    update_memory(tmp_path, state, packet, result)
 
     persisted = json.loads(state_path(tmp_path).read_text(encoding="utf-8"))
 
@@ -323,13 +342,15 @@ def test_update_memory_normalizes_existing_state_before_updating(tmp_path: Path)
 
 
 def test_update_memory_bounds_recent_architectural_notes_to_last_20(tmp_path: Path) -> None:
-    state = {
-        "version": 1,
-        "runs": 0,
-        "files": {},
-        "recurring_finding_counts": {},
-        "recent_architectural_notes": [f"old {i}" for i in range(19)],
-    }
+    state = MemoryState.model_validate(
+        {
+            "version": 1,
+            "runs": 0,
+            "files": {},
+            "recurring_finding_counts": {},
+            "recent_architectural_notes": [f"old {i}" for i in range(19)],
+        }
+    )
 
     packet = make_packet(impacts=[])
 

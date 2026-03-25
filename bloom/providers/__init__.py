@@ -10,9 +10,9 @@ from .errors import (
     ProviderRequestError,
     ProviderResponseError,
 )
-from .factory import create_provider
 
 if TYPE_CHECKING:
+    from .factory import create_provider
     from .gemini import GeminiProvider
     from .ollama import OllamaProvider
     from .openai_compatible import OpenAICompatibleProvider
@@ -32,6 +32,9 @@ __all__ = [
 
 
 def __getattr__(name: str):
+    if name == "create_provider":
+        from .factory import create_provider
+        return create_provider
     if name == "GeminiProvider":
         from .gemini import GeminiProvider
         return GeminiProvider

@@ -176,7 +176,7 @@ def build_review_packet(
     graph = build_dependency_graph(repo_root, files, analysis_config=analysis_config)
     comps = {
         member: component
-        for component in graph.ranked_components(200)
+        for component in lorekeeper_adapter.ranked_components(graph, 200)
         for member in component.members
     }
 
