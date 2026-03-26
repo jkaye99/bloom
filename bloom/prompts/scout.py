@@ -85,7 +85,7 @@ def build_scout_prompt(packet: ReviewPacket) -> str:
         "packet_profile": packet.packet_profile,
         "triage_mode": packet.triage_mode,
         "large_refactor": packet.large_refactor.model_dump(),
-        "architectural_memory": packet.architectural_memory,
+        "architectural_memory": packet.architectural_memory.model_dump(),
         "summary": packet.summary,
         "changed_files": [
             serialize_changed_file_overview(changed_file)

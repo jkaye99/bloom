@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .models import FileImpact, MissingTest, ReviewPacket, SemanticChange
+from .utils import group_impacts_by_path, impact_sort_key
 
 MAX_MISSING_TESTS = 5
 _TEST_WORTHY_CHANGE_KINDS = {
@@ -29,29 +30,12 @@ class MissingTestCandidate:
     reason: str
 
 
-def _impact_sort_key(impact: FileImpact) -> tuple[int, int, int, str, str]:
-    return (
-        -impact.review_focus_score,
-        -impact.risk_score,
-        0 if impact.is_behavioral else 1,
-        impact.path,
-        impact.change_origin,
-    )
-
-
 def _role_text(role: str) -> str:
     return role.replace("_", "/")
 
 
 def _change_kind_text(change_kind: str) -> str:
     return change_kind.replace("_", " ")
-
-
-def _path_groups(packet: ReviewPacket) -> dict[str, list[FileImpact]]:
-    groups: dict[str, list[FileImpact]] = {}
-    for impact in packet.impacts:
-        groups.setdefault(impact.path, []).append(impact)
-    return groups
 
 
 def _has_related_changed_tests(impacts: list[FileImpact]) -> bool:
@@ -201,7 +185,7 @@ def _candidate_for_path(path: str, impacts: list[FileImpact]) -> MissingTestCand
     if not qualifying:
         return None
 
-    strongest = sorted(qualifying, key=_impact_sort_key)[0]
+    strongest = sorted(qualifying, key=impact_sort_key)[0]
     return MissingTestCandidate(
         path=path,
         impact=strongest,
@@ -215,13 +199,13 @@ def synthesize_missing_tests(
 ) -> list[MissingTest]:
     candidates_by_path = {
         path: candidate
-        for path, impacts in _path_groups(packet).items()
+        for path, impacts in group_impacts_by_path(packet.impacts).items()
         if (candidate := _candidate_for_path(path, impacts)) is not None
     }
 
     ordered_candidates = sorted(
         candidates_by_path.values(),
-        key=lambda candidate: _impact_sort_key(candidate.impact),
+        key=lambda candidate: impact_sort_key(candidate.impact),
     )
 
     selected: list[MissingTest] = []

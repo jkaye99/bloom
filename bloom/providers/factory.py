@@ -31,11 +31,16 @@ def _create_gemini_provider(config: GeminiProviderConfig) -> ReviewerProvider:
         "GeminiProvider",
         "Gemini support requires the Google GenAI package to be installed.",
     )
-    return provider_class(
-        model=config.model,
-        api_key=config.api_key,
-        json_mode=config.json_mode,
-    )
+    try:
+        return provider_class(
+            model=config.model,
+            api_key=config.api_key,
+            json_mode=config.json_mode,
+        )
+    except ModuleNotFoundError as exc:
+        raise ProviderConfigError(
+            "Gemini support requires the Google GenAI package to be installed."
+        ) from exc
 
 
 def _create_ollama_provider(config: OllamaProviderConfig) -> ReviewerProvider:
@@ -44,11 +49,16 @@ def _create_ollama_provider(config: OllamaProviderConfig) -> ReviewerProvider:
         "OllamaProvider",
         "Ollama support requires the ollama package to be installed.",
     )
-    return provider_class(
-        model=config.model,
-        base_url=config.base_url,
-        json_mode=config.json_mode,
-    )
+    try:
+        return provider_class(
+            model=config.model,
+            base_url=config.base_url,
+            json_mode=config.json_mode,
+        )
+    except ModuleNotFoundError as exc:
+        raise ProviderConfigError(
+            "Ollama support requires the ollama package to be installed."
+        ) from exc
 
 
 def _create_openai_compatible_provider(
@@ -59,12 +69,17 @@ def _create_openai_compatible_provider(
         "OpenAICompatibleProvider",
         "OpenAI-compatible support requires the openai package to be installed.",
     )
-    return provider_class(
-        model=config.model,
-        api_key=config.api_key,
-        base_url=config.base_url,
-        json_mode=config.json_mode,
-    )
+    try:
+        return provider_class(
+            model=config.model,
+            api_key=config.api_key,
+            base_url=config.base_url,
+            json_mode=config.json_mode,
+        )
+    except ModuleNotFoundError as exc:
+        raise ProviderConfigError(
+            "OpenAI-compatible support requires the openai package to be installed."
+        ) from exc
 
 
 _PROVIDER_BUILDERS: tuple[

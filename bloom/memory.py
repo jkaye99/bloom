@@ -127,17 +127,17 @@ def _default_state() -> MemoryState:
     return MemoryState(version=STATE_VERSION)
 
 
-
 def _trim_memory_files(state: MemoryState) -> None:
+    stale_cutoff = max(0, state.runs - MAX_MEMORY_STALE_RUNS)
+    stale_paths = [
+        path
+        for path, meta in state.files.items()
+        if meta.last_seen_run and meta.last_seen_run < stale_cutoff
+    ]
+    for path in stale_paths:
+        state.files.pop(path, None)
+
     if len(state.files) <= MAX_MEMORY_FILES:
-        stale_cutoff = max(0, state.runs - MAX_MEMORY_STALE_RUNS)
-        stale_paths = [
-            path
-            for path, meta in state.files.items()
-            if meta.last_seen_run and meta.last_seen_run < stale_cutoff
-        ]
-        for path in stale_paths:
-            state.files.pop(path, None)
         return
 
     ranked_paths = sorted(

@@ -3,7 +3,6 @@ from __future__ import annotations
 import pytest
 
 from bloom.providers.errors import ProviderResponseError
-from bloom.providers.gemini import GeminiProvider
 
 
 class _FakeConfig:
@@ -46,12 +45,13 @@ def _make_provider(
     *,
     model: str = "gemini-3.1-flash-lite-preview",
     responses: list[object],
-) -> GeminiProvider:
-    provider = GeminiProvider.__new__(GeminiProvider)
+) -> object:
+    import bloom.providers.gemini as gemini_module
+
+    provider = gemini_module.GeminiProvider.__new__(gemini_module.GeminiProvider)
     provider.model = model
     provider.client = _FakeClient(responses)
-
-    import bloom.providers.gemini as gemini_module
+    provider.json_mode = gemini_module.PromptOnlyJsonMode()
 
     monkeypatch.setattr(gemini_module, "genai", type("FakeGenAI", (), {"types": _FakeTypes})())
 

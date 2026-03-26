@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
 
 from bloom.models import ChangeKind, FileRole, SemanticChange
+from bloom.utils import dedupe_keep_order
 
 from .scoring import is_annotation_only_change, is_probable_test_path
 
@@ -56,16 +56,6 @@ def _filename(path: str) -> str:
 
 def _parts(path: str) -> list[str]:
     return [part for part in path.lower().split("/") if part]
-
-
-def _dedupe_keep_order(values: Iterable[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for value in values:
-        if value and value not in seen:
-            seen.add(value)
-            result.append(value)
-    return result
 
 
 def derive_file_role(path: str) -> FileRole:
@@ -175,7 +165,7 @@ def derive_behavioral_facts(
         reasons.append("Changed file sits on a behavior-bearing runtime boundary.")
 
     if reasons:
-        return True, _dedupe_keep_order(reasons)
+        return True, dedupe_keep_order(reasons)
 
     if _all_annotation_only(semantic_changes):
         return False, ["Changes appear to be annotation-only signature updates."]
@@ -314,7 +304,7 @@ def derive_related_changed_tests(
             scored.append((score, test_path))
 
     scored.sort(key=lambda item: (-item[0], item[1]))
-    return _dedupe_keep_order(test_path for _, test_path in scored)
+    return dedupe_keep_order(test_path for _, test_path in scored)
 
 
 def derive_review_facts(

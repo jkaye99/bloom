@@ -26,7 +26,7 @@ def _packet() -> ReviewPacket:
         packet_profile="standard",
         triage_mode="standard",
         large_refactor=LargeRefactorTriage(),
-        architectural_memory={},
+        architectural_memory={"runs": 0},
         changed_files=[
             ChangedFile(
                 path="bloom/analysis/review_facts.py",
@@ -75,6 +75,7 @@ def test_run_review_pipeline_ignores_extra_scout_priority_file_fields() -> None:
                     "observations": ["New analysis layer added."],
                     "observed_risks": [],
                     "suggested_followups": [],
+                    "extra_field": "ignored",
                 }
             ],
         }
@@ -86,6 +87,7 @@ def test_run_review_pipeline_ignores_extra_scout_priority_file_fields() -> None:
             "findings": [],
             "missing_tests": [],
             "architectural_notes": [],
+            "ignored_field": True,
         }
     )
 

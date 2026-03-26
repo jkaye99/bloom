@@ -8,7 +8,7 @@ from bloom.providers.config import (
     OpenAICompatibleProviderConfig,
     PromptOnlyJsonMode,
 )
-from bloom.settings import BloomSettings
+from bloom.settings import BloomSettings, load_settings
 
 
 def test_bloom_settings_parses_llm_targets_from_init_strings() -> None:
@@ -101,3 +101,15 @@ def test_bloom_settings_builds_variant_provider_configs() -> None:
         base_url="https://example.invalid/v1",
         json_mode=PromptOnlyJsonMode(),
     )
+
+
+def test_load_settings_reads_environment_fresh_each_time(monkeypatch) -> None:
+    monkeypatch.setenv("BLOOM_JSON_OUT", "first.json")
+    first = load_settings()
+
+    monkeypatch.setenv("BLOOM_JSON_OUT", "second.json")
+    second = load_settings()
+
+    assert first.json_out == "first.json"
+    assert second.json_out == "second.json"
+    assert first != second

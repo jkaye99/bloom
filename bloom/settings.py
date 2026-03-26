@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from functools import lru_cache
 from typing import Annotated
 
 from pydantic import AliasChoices, Field, field_validator
@@ -139,6 +138,5 @@ class BloomSettings(_BloomBaseSettings):
         )
 
 
-@lru_cache(maxsize=1)
 def load_settings() -> BloomSettings:
     return BloomSettings()

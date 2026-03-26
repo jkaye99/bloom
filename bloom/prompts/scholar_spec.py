@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from pydantic import Field
+from pydantic import ConfigDict
 
-from bloom.models import ChangeOrigin
-from bloom.schema import BloomModel
+from bloom.models import ChangeOrigin, ScholarNote, ScholarResult
 from .shared import join_rules, json_only_rules
 
 
-SCHOLAR_SYSTEM_PROMPT = """\
-You are performing deep technical reasoning over a review packet.
+SCHOLAR_SYSTEM_PROMPT = """You are performing deep technical reasoning over a review packet.
 
 Your job is to analyze the selected high-priority changed file entries and produce grounded technical notes about:
 - concrete correctness risks
@@ -59,7 +57,8 @@ Writing expectations:
 """
 
 
-class ScholarNoteOutput(BloomModel):
+class ScholarNoteOutput(ScholarNote):
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True, json_schema_extra={"additionalProperties": False})
     file: str
     change_origin: ChangeOrigin
     observations: list[str]
@@ -67,9 +66,10 @@ class ScholarNoteOutput(BloomModel):
     suggested_followups: list[str]
 
 
-class ScholarOutput(BloomModel):
-    summary: str
+class ScholarOutput(ScholarResult):
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True, json_schema_extra={"additionalProperties": False})
     notes: list[ScholarNoteOutput]
+    summary: str
 
 
 SCHOLAR_OUTPUT_SCHEMA = ScholarOutput.model_json_schema()

@@ -110,7 +110,7 @@ def test_run_review_job_success_with_explicit_base(
         assert kwargs["merge_base"] == "merge-base-123"
         assert kwargs["changed_files"] == changed_files
         assert kwargs["review_mode"] == "branch"
-        assert kwargs["architectural_memory"] == memory_summary
+        assert kwargs["architectural_memory"].runs == memory_summary["runs"]
         return packet
 
     monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)

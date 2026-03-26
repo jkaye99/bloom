@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
-import lorekeeper
+try:
+    import lorekeeper  # type: ignore
+except ModuleNotFoundError:  # pragma: no cover - exercised in tests via monkeypatch
+    lorekeeper = SimpleNamespace()
 from pydantic import ValidationError
 
 from bloom.schema import BloomModel
@@ -114,13 +118,17 @@ def build_analysis_config(repo_root: Path, *, enabled: bool = True) -> Any | Non
     if not enabled:
         return None
 
+    config_cls = getattr(lorekeeper, "PyAnalysisConfig", None)
+    if config_cls is None:
+        return None
+
     exclude_roots = _existing_dir_names(repo_root, list(_COMMON_EXCLUDE_ROOTS))
     source_roots = _existing_dir_names(repo_root, list(_SOURCE_ROOT_CANDIDATES))
     test_roots = _existing_dir_names(repo_root, list(_TEST_ROOT_CANDIDATES))
     generated_roots = [root for root in exclude_roots if root in _GENERATED_ROOTS]
     vendor_roots = [root for root in exclude_roots if root in _VENDOR_ROOTS]
 
-    return lorekeeper.PyAnalysisConfig(
+    return config_cls(
         exclude_roots=exclude_roots,
         source_roots=source_roots,
         test_roots=test_roots,

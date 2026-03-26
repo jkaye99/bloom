@@ -80,6 +80,13 @@ class FakeClient:
         self.chat = FakeChatAPI(responses)
 
 
+class RecordingOpenAI:
+    def __init__(self, *, api_key: str | None = None, base_url: str | None = None) -> None:
+        self.api_key = api_key
+        self.base_url = base_url
+        self.chat = FakeChatAPI([])
+
+
 def make_provider(
     monkeypatch: pytest.MonkeyPatch,
     responses: list[object],
@@ -93,6 +100,7 @@ def make_provider(
     monkeypatch.setattr(module.openai, "RateLimitError", FakeRateLimitError)
     monkeypatch.setattr(module.openai, "APIConnectionError", FakeAPIConnectionError)
     monkeypatch.setattr(module.openai, "APIStatusError", FakeAPIStatusError)
+    monkeypatch.setattr(module, "OpenAI", RecordingOpenAI)
 
     provider = OpenAICompatibleProvider(
         model=model,
@@ -445,7 +453,6 @@ def test_generate_text_maps_unexpected_exception(monkeypatch: pytest.MonkeyPatch
     assert str(exc_info.value) == "Provider request failed: weird failure"
 
 
-
 def test_generate_json_uses_native_response_format_when_enabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -463,4 +470,3 @@ def test_generate_json_uses_native_response_format_when_enabled(
     assert result == {"summary": "ok"}
     calls = provider.client.chat.completions.calls
     assert calls[0]["response_format"] == {"type": "json_object"}
-

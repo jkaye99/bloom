@@ -1,12 +1,26 @@
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 from typing import Any
 
-import openai
-from openai import OpenAI
+try:
+    import openai  # type: ignore
+    from openai import OpenAI
+except ModuleNotFoundError:  # pragma: no cover - exercised in tests via monkeypatch
+    class _MissingOpenAIClient:
+        def __init__(self, *args, **kwargs) -> None:
+            raise ModuleNotFoundError("openai")
+
+    openai = SimpleNamespace(
+        RateLimitError=Exception,
+        APIConnectionError=Exception,
+        APIStatusError=Exception,
+    )
+    OpenAI = _MissingOpenAIClient
 
 from .base import JsonModeProvider
+from ..settings import DEFAULT_OPENAI_COMPATIBLE_BASE_URL
 from .config import JsonMode, PromptOnlyJsonMode
 from .errors import (
     ProviderConfigError,
@@ -16,7 +30,6 @@ from .errors import (
 )
 
 
-DEFAULT_OPENAI_COMPATIBLE_BASE_URL = "https://api.openai.com/v1"
 MAX_REPAIR_RESPONSE_CHARS = 4000
 
 
@@ -129,7 +142,7 @@ class OpenAICompatibleProvider(JsonModeProvider):
 
         return None
 
-    def _map_status_error(self, exc: openai.APIStatusError) -> Exception:
+    def _map_status_error(self, exc: Exception) -> Exception:
         status_code = getattr(exc, "status_code", None)
         message = str(exc).strip()
 

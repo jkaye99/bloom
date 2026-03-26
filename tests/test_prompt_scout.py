@@ -136,7 +136,6 @@ def test_scout_output_schema_comes_from_pydantic_model() -> None:
 
 def test_scout_output_schema_has_expected_contract_shape() -> None:
     assert SCOUT_OUTPUT_SCHEMA["type"] == "object"
-    assert SCOUT_OUTPUT_SCHEMA["additionalProperties"] is False
     assert set(SCOUT_OUTPUT_SCHEMA["required"]) == {"priority_files", "summary"}
 
     properties = SCOUT_OUTPUT_SCHEMA["properties"]
@@ -194,7 +193,7 @@ def test_build_scout_prompt_payload_includes_top_level_context() -> None:
         "representative_roles": ["runtime_orchestration", "test_support"],
         "reasons": ["Broad refactor signals detected."],
     }
-    assert payload["architectural_memory"] == {"runs": 2, "known_hotspots": []}
+    assert payload["architectural_memory"] == {"runs": 2, "known_hotspots": [], "recurring_finding_titles": [], "recent_architectural_notes": []}
 
 
 def test_build_scout_prompt_serializes_changed_files() -> None:

@@ -126,27 +126,7 @@ def render_skeleton_compact(skel: PySkeleton) -> str:
     return "".join(parts)
 
 
-def safe_skeleton(repo_root: Path, rel: str) -> tuple[str | None, str | None, list[str]]:
-    full = repo_root / rel
-    if not full.exists():
-        return None, None, ["File missing"]
-
-    try:
-        content = read_file(full)
-    except Exception as exc:
-        return None, None, [f"File read failed: {exc}"]
-
-    skel = safe_skeleton_from_content(str(full), content)
-    if skel is None:
-        return None, None, ["Skeletonization failed"]
-
-    if skel.is_skeletonized:
-        return render_skeleton_prompt(skel), render_skeleton_compact(skel), []
-
-    return content, content, status_notes_for_skeleton(skel)
-
-
-def _item_identity(item: Any) -> tuple[str, str]:
+def item_identity(item: Any) -> tuple[str, str]:
     qualified_name = getattr(item, "qualified_name", None)
     if qualified_name:
         return (str(item.kind), qualified_name)
@@ -156,15 +136,17 @@ def _item_identity(item: Any) -> tuple[str, str]:
 def item_map(skel: PySkeleton | None) -> dict[tuple[str, str], str]:
     if skel is None:
         return {}
+    return {item_identity(item): item.signature for item in skel.items}
 
-    return {_item_identity(item): item.signature for item in skel.items}
 
-
-def item_decorator_map(skel: PySkeleton | None) -> dict[tuple[str, str], tuple[str, ...]]:
+def item_decorator_map(
+    skel: PySkeleton | None,
+) -> dict[tuple[str, str], tuple[str, ...]]:
     if skel is None:
         return {}
 
     return {
-        _item_identity(item): tuple(item.decorators)
+        item_identity(item): tuple(item.decorators)
         for item in skel.items
+        if getattr(item, "decorators", None)
     }

@@ -792,4 +792,3 @@ def test_semantic_changes_includes_path_change_and_diff_results(
     )
     assert any(change.kind == "signature_changed" for change in changes[1:])
     assert not any(change.kind == "parameters_changed" for change in changes[1:])
-

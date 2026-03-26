@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from . import lorekeeper_adapter
+from bloom.models import FileImpact
 
 
 MAX_NEIGHBORS = 12
@@ -80,7 +81,7 @@ def _add_relation(
 
 def collect_neighbor_candidates(
     changed_paths: list[str],
-    impacts: Iterable[Any],
+    impacts: Iterable[FileImpact],
 ) -> dict[str, str]:
     relations: dict[str, str] = {}
     changed_set = set(changed_paths)

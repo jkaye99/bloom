@@ -11,6 +11,7 @@ from .models import (
     ReviewPacket,
     ReviewResult,
 )
+from .utils import dedupe_keep_order, group_impacts_by_path
 from .schema import StrictBloomModel
 
 
@@ -136,29 +137,11 @@ def load_review_artifacts(
     return packet, review, debug
 
 
-def _dedupe_keep_order(values: list[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for value in values:
-        if not value or value in seen:
-            continue
-        seen.add(value)
-        result.append(value)
-    return result
-
-
 def _impacts_by_entry(packet: ReviewPacket) -> dict[tuple[str, str], FileImpact]:
     return {
         (impact.path, impact.change_origin): impact
         for impact in packet.impacts
     }
-
-
-def _impacts_by_path(packet: ReviewPacket) -> dict[str, list[FileImpact]]:
-    grouped: dict[str, list[FileImpact]] = {}
-    for impact in packet.impacts:
-        grouped.setdefault(impact.path, []).append(impact)
-    return grouped
 
 
 def _selected_priority_impacts(
@@ -235,7 +218,7 @@ def _check_missing_tests_when_related_tests_exist(
     packet: ReviewPacket,
     review: ReviewResult,
 ) -> ReviewQualityCheckResult:
-    impacts_by_path = _impacts_by_path(packet)
+    impacts_by_path = group_impacts_by_path(packet.impacts)
     offenders: list[str] = []
 
     for missing_test in review.missing_tests:
@@ -252,7 +235,7 @@ def _check_missing_tests_when_related_tests_exist(
     detail = (
         "No missing-test entries were emitted for files that already had related changed tests."
         if passed
-        else "Missing-test entries should have been suppressed for: " + ", ".join(_dedupe_keep_order(offenders))
+        else "Missing-test entries should have been suppressed for: " + ", ".join(dedupe_keep_order(offenders))
     )
 
     return ReviewQualityCheckResult(
@@ -319,7 +302,7 @@ def _check_generic_cautions_do_not_dominate(
     packet: ReviewPacket,
     review: ReviewResult,
 ) -> ReviewQualityCheckResult:
-    impacts_by_path = _impacts_by_path(packet)
+    impacts_by_path = group_impacts_by_path(packet.impacts)
     generic_count = 0
     concrete_count = 0
 

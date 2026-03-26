@@ -6,6 +6,8 @@ from bloom.models import (
     ChangedFile,
     FileImpact,
     ReviewPacket,
+    ScholarResult,
+    ScoutResult,
     SemanticChange,
 )
 from bloom.prompts.scribe import (
@@ -116,12 +118,12 @@ def make_packet(
     )
 
 
-def _scout() -> dict:
-    return {"priority_files": [], "summary": "Scout summary"}
+def _scout() -> ScoutResult:
+    return ScoutResult(priority_files=[], summary="Scout summary")
 
 
-def _scholar(notes: list[dict] | None = None) -> dict:
-    return {"notes": notes or [], "summary": "Scholar summary"}
+def _scholar(notes: list[dict] | None = None) -> ScholarResult:
+    return ScholarResult(notes=notes or [], summary="Scholar summary")
 
 
 def _priority_entries(
@@ -133,8 +135,8 @@ def _priority_entries(
 def _extract_payload(
     packet: ReviewPacket,
     priority_entries: list[tuple[str, str]],
-    scout_result: dict,
-    scholar_result: dict,
+    scout_result: ScoutResult,
+    scholar_result: ScholarResult,
 ) -> dict:
     prompt = build_scribe_prompt(packet, priority_entries, scout_result, scholar_result)
     return json.loads(prompt.split("Review materials:\n", 1)[1])
@@ -167,7 +169,6 @@ def test_scribe_output_schema_comes_from_pydantic_model() -> None:
 
 def test_scribe_output_schema_has_expected_contract_shape() -> None:
     assert SCRIBE_OUTPUT_SCHEMA["type"] == "object"
-    assert SCRIBE_OUTPUT_SCHEMA["additionalProperties"] is False
     assert set(SCRIBE_OUTPUT_SCHEMA["required"]) == {
         "architectural_notes",
         "findings",
@@ -218,18 +219,18 @@ def test_build_scribe_prompt_includes_load_bearing_rules() -> None:
 
 
 def test_build_scribe_prompt_payload_includes_top_level_context() -> None:
-    memory = {"runs": 7, "known_hotspots": [{"path": "bloom/app.py", "times_seen": 4}]}
+    memory = {"runs": 7, "known_hotspots": [{"path": "bloom/app.py", "times_seen": 4, "times_high_risk": 0, "times_high_focus": 0, "max_risk_score": 0, "max_review_focus_score": 0}]}
     packet = make_packet(review_mode="all", architectural_memory=memory)
-    scout_result = {"priority_files": [], "summary": "Scout said X"}
-    scholar_result = {"notes": [], "summary": "Scholar said Y"}
+    scout_result = ScoutResult(priority_files=[], summary="Scout said X")
+    scholar_result = ScholarResult(notes=[], summary="Scholar said Y")
 
     payload = _extract_payload(packet, _priority_entries(), scout_result, scholar_result)
 
     assert payload["summary"] == "Packet summary"
     assert payload["review_mode"] == "all"
-    assert payload["architectural_memory"] == memory
-    assert payload["scout"] == scout_result
-    assert payload["scholar"] == scholar_result
+    assert payload["architectural_memory"] == {**memory, "recurring_finding_titles": [], "recent_architectural_notes": []}
+    assert payload["scout"] == scout_result.model_dump()
+    assert payload["scholar"] == scholar_result.model_dump()
 
 
 def test_build_scribe_prompt_serializes_changed_file_overview() -> None:

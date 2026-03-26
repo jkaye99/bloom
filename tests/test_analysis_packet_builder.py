@@ -285,7 +285,7 @@ def test_build_review_packet_constructs_impacts_neighbors_and_summary(
     assert packet.base_ref == "main"
     assert packet.merge_base == "abc123"
     assert packet.review_mode == "all"
-    assert packet.architectural_memory == {"runs": 2}
+    assert packet.architectural_memory.runs == 2
     assert packet.changed_files == changed_files
 
     assert len(packet.impacts) == 2

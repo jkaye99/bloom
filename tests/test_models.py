@@ -103,7 +103,12 @@ def test_review_packet_model_dump_preserves_nested_shape() -> None:
             "representative_roles": [],
             "reasons": [],
         },
-        "architectural_memory": {"runs": 1},
+        "architectural_memory": {
+            "runs": 1,
+            "known_hotspots": [],
+            "recurring_finding_titles": [],
+            "recent_architectural_notes": [],
+        },
         "changed_files": [
             {
                 "path": "bloom/app.py",

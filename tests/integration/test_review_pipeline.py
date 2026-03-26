@@ -153,13 +153,13 @@ def test_run_review_pipeline_orchestrates_three_stage_review(monkeypatch) -> Non
     def fake_build_scribe_prompt(
         packet_obj: ReviewPacket,
         priorities: list[tuple[str, str]],
-        scout_dict: dict,
-        scholar_dict: dict,
+        scout_model,
+        scholar_model,
     ) -> str:
         captured["scribe_packet"] = packet_obj
         captured["scribe_priorities"] = priorities
-        captured["scribe_scout"] = scout_dict
-        captured["scribe_scholar"] = scholar_dict
+        captured["scribe_scout"] = scout_model
+        captured["scribe_scholar"] = scholar_model
         return "SCRIBE USER PROMPT"
 
     monkeypatch.setattr(review_module, "build_scout_prompt", fake_build_scout_prompt)
@@ -193,8 +193,8 @@ def test_run_review_pipeline_orchestrates_three_stage_review(monkeypatch) -> Non
     assert captured["scholar_priorities"] == [("bloom/app.py", "committed")]
     assert captured["scribe_priorities"] == [("bloom/app.py", "committed")]
 
-    assert captured["scribe_scout"] == scout_result.model_dump()
-    assert captured["scribe_scholar"] == scholar_result.model_dump()
+    assert captured["scribe_scout"] == scout_result
+    assert captured["scribe_scholar"] == scholar_result
 
     assert final_result.summary == "Final review summary"
     assert final_result.overall_risk == "medium"
