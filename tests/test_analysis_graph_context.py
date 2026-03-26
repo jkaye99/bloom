@@ -198,12 +198,12 @@ def test_collect_neighbor_candidates_prefers_stronger_relation_and_excludes_chan
         SimpleNamespace(
             dependencies=["dep1.py", "shared.py", "changed.py"],
             dependents=["dependent1.py", "shared.py"],
-            component_members=["component1.py", "shared.py", "changed.py"],
+            cluster_members=["component1.py", "shared.py", "changed.py"],
         ),
         SimpleNamespace(
             dependencies=["dep2.py", "shared.py"],
             dependents=["dependent2.py"],
-            component_members=["component2.py"],
+            cluster_members=["component2.py"],
         ),
     ]
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from bloom.models import FileImpact, ReviewPacket, ScoutResult
+from bloom.models import FileImpact, LargeRefactorTriage, ReviewPacket, ScoutResult
 from bloom.priorities import (
     SCOUT_MAX_PRIORITY_FILES,
     ordered_priority_entries,
@@ -11,12 +11,14 @@ from bloom.priorities import (
 )
 
 
-def make_packet(impacts: list[FileImpact]) -> ReviewPacket:
+def make_packet(impacts: list[FileImpact], *, triage_mode: str = "standard", large_refactor: LargeRefactorTriage | None = None) -> ReviewPacket:
     return ReviewPacket(
         repo_root=".",
         base_ref="main",
         merge_base="abc123",
         review_mode="branch",
+        triage_mode=triage_mode,
+        large_refactor=large_refactor or LargeRefactorTriage(),
         architectural_memory={"runs": 0},
         changed_files=[],
         impacts=impacts,
@@ -247,3 +249,121 @@ def test_scout_result_rejects_invalid_priority_entry_shape() -> None:
                 ],
             }
         )
+
+
+def test_ordered_priority_entries_large_refactor_fallback_preserves_role_coverage() -> None:
+    packet = make_packet(
+        [
+            FileImpact(path="models.py", change_origin="committed", file_role="core_contract", cluster_id="cluster:core", review_focus_score=9, risk_score=3),
+            FileImpact(path="runtime.py", change_origin="committed", file_role="runtime_orchestration", is_behavioral=True, cluster_id="cluster:runtime", review_focus_score=8, risk_score=5),
+            FileImpact(path="provider.py", change_origin="committed", file_role="provider_behavior", is_behavioral=True, cluster_id="cluster:provider", review_focus_score=7, risk_score=5),
+            FileImpact(path="settings.py", change_origin="committed", file_role="settings_configuration", cluster_id="cluster:settings", review_focus_score=10, risk_score=2),
+            FileImpact(path="store.py", change_origin="committed", file_role="persistence", is_behavioral=True, cluster_id="cluster:persistence", review_focus_score=6, risk_score=4),
+            FileImpact(path="analysis.py", change_origin="committed", file_role="analysis_boundary", is_behavioral=True, cluster_id="cluster:analysis", review_focus_score=5, risk_score=4),
+            FileImpact(path="test_runtime.py", change_origin="committed", file_role="test_support", cluster_id="cluster:test", review_focus_score=4, risk_score=1),
+        ],
+        triage_mode="large_refactor",
+        large_refactor=LargeRefactorTriage(
+            enabled=True,
+            changed_file_count=8,
+            distinct_role_count=7,
+            distinct_cluster_count=7,
+            behavioral_file_count=4,
+            role_buckets_touched=[
+                "core_contract",
+                "runtime_orchestration",
+                "provider_behavior",
+                "settings_configuration",
+                "persistence",
+                "analysis_boundary",
+                "test_support",
+            ],
+            representative_roles=[
+                "core_contract",
+                "runtime_orchestration",
+                "provider_behavior",
+                "settings_configuration",
+                "persistence",
+                "analysis_boundary",
+                "test_support",
+            ],
+            reasons=["broad change"],
+        ),
+    )
+
+    scout = ScoutResult(summary="Scout summary", priority_files=[])
+
+    priorities = ordered_priority_entries(packet, scout)
+
+    assert priorities == [
+        ("models.py", "committed"),
+        ("runtime.py", "committed"),
+        ("provider.py", "committed"),
+        ("settings.py", "committed"),
+        ("store.py", "committed"),
+        ("analysis.py", "committed"),
+        ("test_runtime.py", "committed"),
+    ]
+
+
+def test_ordered_priority_entries_large_refactor_supplements_overcompressed_scout_output() -> None:
+    packet = make_packet(
+        [
+            FileImpact(path="models.py", change_origin="committed", file_role="core_contract", cluster_id="cluster:core", review_focus_score=10, risk_score=2),
+            FileImpact(path="settings.py", change_origin="committed", file_role="settings_configuration", cluster_id="cluster:settings", review_focus_score=9, risk_score=2),
+            FileImpact(path="runtime.py", change_origin="committed", file_role="runtime_orchestration", is_behavioral=True, cluster_id="cluster:runtime", review_focus_score=8, risk_score=5),
+            FileImpact(path="provider.py", change_origin="committed", file_role="provider_behavior", is_behavioral=True, cluster_id="cluster:provider", review_focus_score=7, risk_score=5),
+            FileImpact(path="store.py", change_origin="committed", file_role="persistence", is_behavioral=True, cluster_id="cluster:persistence", review_focus_score=6, risk_score=4),
+            FileImpact(path="analysis.py", change_origin="committed", file_role="analysis_boundary", is_behavioral=True, cluster_id="cluster:analysis", review_focus_score=5, risk_score=4),
+            FileImpact(path="test_runtime.py", change_origin="committed", file_role="test_support", cluster_id="cluster:test", review_focus_score=4, risk_score=1),
+        ],
+        triage_mode="large_refactor",
+        large_refactor=LargeRefactorTriage(
+            enabled=True,
+            changed_file_count=9,
+            distinct_role_count=7,
+            distinct_cluster_count=7,
+            behavioral_file_count=4,
+            role_buckets_touched=[
+                "core_contract",
+                "runtime_orchestration",
+                "provider_behavior",
+                "settings_configuration",
+                "persistence",
+                "analysis_boundary",
+                "test_support",
+            ],
+            representative_roles=[
+                "core_contract",
+                "runtime_orchestration",
+                "provider_behavior",
+                "settings_configuration",
+                "persistence",
+                "analysis_boundary",
+                "test_support",
+            ],
+            reasons=["broad change"],
+        ),
+    )
+
+    scout = ScoutResult.model_validate(
+        {
+            "summary": "Scout summary",
+            "priority_files": [
+                {"path": "models.py", "change_origin": "committed", "reason": "central"},
+                {"path": "settings.py", "change_origin": "committed", "reason": "central"},
+            ],
+        }
+    )
+
+    priorities = ordered_priority_entries(packet, scout)
+
+    assert priorities[:7] == [
+        ("models.py", "committed"),
+        ("runtime.py", "committed"),
+        ("provider.py", "committed"),
+        ("settings.py", "committed"),
+        ("store.py", "committed"),
+        ("analysis.py", "committed"),
+        ("test_runtime.py", "committed"),
+    ]

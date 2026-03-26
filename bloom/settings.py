@@ -6,7 +6,7 @@ from typing import Annotated
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from .models import LlmTarget, ReviewLlmTargets
+from .models import LlmTarget, PacketProfile, ReviewLlmTargets
 from .providers.config import ProviderConfig, provider_config_for_target
 
 
@@ -85,6 +85,10 @@ class BloomSettings(_BloomBaseSettings):
     debug_llm_out: str = Field(
         default="review_llm_debug.json",
         validation_alias=AliasChoices("BLOOM_DEBUG_LLM_OUT"),
+    )
+    packet_profile: PacketProfile = Field(
+        default="standard",
+        validation_alias=AliasChoices("BLOOM_PACKET_PROFILE"),
     )
 
     include_lockfiles: bool = Field(

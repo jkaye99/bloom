@@ -28,6 +28,31 @@ FindingCategory: TypeAlias = Literal[
 ]
 RiskLevel: TypeAlias = Literal["low", "medium", "high"]
 ConfidenceLevel: TypeAlias = Literal["low", "medium", "high"]
+PacketProfile: TypeAlias = Literal["lean", "standard", "deep"]
+TriageMode: TypeAlias = Literal["standard", "large_refactor"]
+FileRole: TypeAlias = Literal[
+    "runtime_orchestration",
+    "provider_behavior",
+    "persistence",
+    "settings_configuration",
+    "prompt_contract",
+    "analysis_boundary",
+    "core_contract",
+    "test_support",
+    "package_boundary",
+    "general_source",
+]
+ChangeKind: TypeAlias = Literal[
+    "behavior_update",
+    "schema_only",
+    "test_update",
+    "rename_only",
+    "compatibility_removal",
+    "file_addition",
+    "file_deletion",
+    "structural_update",
+    "unknown",
+]
 
 
 _PROVIDER_ALIASES: dict[str, ProviderName] = {
@@ -135,9 +160,17 @@ class FileImpact(StrictBloomModel):
     compact_skeleton: str | None = None
     analysis_mode: AnalysisMode = "unknown"
 
+    file_role: FileRole = "general_source"
+    change_kind: ChangeKind = "unknown"
+    is_behavioral: bool = False
+    behavior_reasons: list[str] = Field(default_factory=list)
+    related_changed_tests: list[str] = Field(default_factory=list)
+    cluster_id: str | None = None
+    cluster_members: list[str] = Field(default_factory=list)
+
     component_score: int | None = None
     component_size: int | None = None
-    component_members: list[str] = Field(default_factory=list)
+    component_members: list[str] = Field(default_factory=list, exclude=True)
 
     risk_flags: list[str] = Field(default_factory=list)
     risk_score: int = 0
@@ -165,11 +198,25 @@ class NeighborContext(StrictBloomModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class LargeRefactorTriage(StrictBloomModel):
+    enabled: bool = False
+    changed_file_count: int = 0
+    distinct_role_count: int = 0
+    distinct_cluster_count: int = 0
+    behavioral_file_count: int = 0
+    role_buckets_touched: list[FileRole] = Field(default_factory=list)
+    representative_roles: list[FileRole] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+
+
 class ReviewPacket(StrictBloomModel):
     repo_root: str
     base_ref: str
     merge_base: str
     review_mode: str
+    packet_profile: PacketProfile = "standard"
+    triage_mode: TriageMode = "standard"
+    large_refactor: LargeRefactorTriage = Field(default_factory=LargeRefactorTriage)
     architectural_memory: dict[str, Any]
     changed_files: list[ChangedFile]
     impacts: list[FileImpact]

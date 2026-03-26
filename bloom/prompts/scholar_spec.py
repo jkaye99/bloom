@@ -45,6 +45,10 @@ Important suppression guidance:
 - Do not treat a refactor from one internal data-access pattern to another as risky unless the packet shows dropped required data, a key mismatch, or another concrete behavioral regression.
 - Adding type annotations or optional fields with defaults is not, by itself, a breaking change.
 - Different payload shapes for different prompt stages are not, by themselves, a defect unless required evidence is missing for this stage.
+- Generic migration, config-alignment, or broad refactor worries belong in observations or suggested_followups unless the packet shows a visible mismatch, risky behavior path, or genuinely missing evidence.
+- Low-confidence broad cautions about model/config/settings/provider migrations should default to suggested_followups, not observed_risks.
+- Generic consumer-compatibility cautions like "downstream consumers must be updated" should stay in suggested_followups unless the packet shows a specific stale caller, mismatched consumer path, or other concrete incompatibility.
+- Optional runtime entrypoint parameter additions with defaults are usually plumbing changes, not standalone evidence that new tests are required.
 
 Writing expectations:
 - Keep observations precise and technical.
@@ -87,6 +91,10 @@ def scholar_rules() -> str:
             "Do not claim a risk from removal or renaming of a private or underscore-prefixed helper unless the packet shows a concrete broken caller, exported API dependency, or failing test.",
             "Do not claim a risk from an internal refactor or data-access rewrite unless the packet shows a concrete behavioral regression, dropped required data, key mismatch, or another specific review-worthy risk.",
             "Do not raise risks about hardcoded values, configuration externalization, or generic maintainability preferences unless a concrete behavioral failure is shown.",
+            "Generic migration/config-alignment/refactor worries should go to observations or suggested_followups unless the packet shows a visible mismatch, risky behavior path, or missing required evidence.",
+            "Low-confidence broad cautions about model/config/settings/provider migrations should default to suggested_followups, not observed_risks.",
+            "Generic consumer-compatibility cautions like downstream-consumer warnings should go to suggested_followups unless the packet shows a specific stale caller, mismatched consumer path, or other concrete incompatibility.",
+            "Optional runtime entrypoint parameter additions with defaults are usually plumbing changes, not standalone evidence that new tests are required.",
             "If evidence is weak or incomplete, prefer an observation or suggested_followup over a stronger risk claim.",
         ],
     )

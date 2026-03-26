@@ -68,6 +68,7 @@ def print_summary(
     print(f"Repo: {run.repo_root}")
     print(f"Branch: {run.branch}")
     print(f"Mode: {run.mode}")
+    print(f"Packet profile: {run.packet.packet_profile}")
     print(f"Base: {run.base_ref}")
     print(f"Merge base: {run.merge_base}")
     print(f"Origins: {origin_summary}")

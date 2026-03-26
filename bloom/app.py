@@ -17,6 +17,7 @@ from .memory import load_memory, summarize_memory, update_memory
 from .models import (
     ChangedFile,
     LlmTarget,
+    PacketProfile,
     ReviewLlmTargets,
     ReviewPacket,
     ReviewResult,
@@ -65,6 +66,7 @@ def run_review_job(
     llms: ReviewLlmTargets | None = None,
     include_lockfiles: bool | None = None,
     repo_aware_analysis_config: bool | None = None,
+    packet_profile: PacketProfile | None = None,
     settings: BloomSettings | None = None,
 ) -> ReviewRun:
     """Run a full Bloom review job.
@@ -86,6 +88,11 @@ def run_review_job(
         repo_aware_analysis_config
         if repo_aware_analysis_config is not None
         else resolved_settings.repo_aware_analysis_config
+    )
+    resolved_packet_profile = (
+        packet_profile
+        if packet_profile is not None
+        else resolved_settings.packet_profile
     )
 
     repo_root = discover_repo_root(Path(repo))
@@ -144,6 +151,7 @@ def run_review_job(
         merge_base=merge_base,
         changed_files=changed_files,
         review_mode=mode,
+        packet_profile=resolved_packet_profile,
         architectural_memory=architectural_memory,
         analysis_config=analysis_config,
     )

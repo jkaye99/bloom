@@ -36,6 +36,9 @@ Finding threshold:
 - Do not raise findings based on hypothetical downstream callers, hidden integrations, reflection-based usage, unknown external tooling, or generic future maintainability concerns.
 - Do not describe something as a breaking change or api-contract problem unless the packet shows a specific mismatch, broken caller, missing required evidence, or concrete inconsistency.
 - Do not treat synchronized refactors, private-helper changes, internal data-access rewrites, lazy exports, intentional serializer differences, or other internal implementation changes as findings unless the packet shows a concrete regression, missing required evidence, or another specific review-worthy risk.
+- Generic migration, refactor, model/config/settings alignment, or broad caution language should default to architectural_notes rather than findings unless the packet shows a visible mismatch, risky behavior path, or genuinely missing evidence.
+- Low-confidence broad cautions about migrations should be demoted unless the packet points to a specific failure mode that a reviewer can inspect.
+- Generic consumer-compatibility cautions like "downstream consumers must be updated" should default to architectural_notes unless the packet shows a specific stale caller, mismatched consumer path, or other concrete incompatibility.
 - Architectural importance, dependency centrality, historical context, risk_score, and review_focus_score are prioritization signals, not proof of a defect.
 - If evidence is incomplete, prefer a low-severity caution, a missing_tests entry, an architectural_note, or no finding at all.
 - Prefer "no strong issue found" over a weak or unsupported finding.
@@ -95,6 +98,13 @@ def scribe_rules() -> str:
             "Do not emit a finding for synchronized in-repo refactors or internal implementation changes unless the packet shows a concrete regression, dropped required data, missing required evidence, or another specific review-worthy risk.",
             "Do not emit a finding for private or underscore-prefixed helper changes unless the packet shows a specific broken caller, exported API dependency, failing test, or another concrete review-worthy risk.",
             "Do not emit a finding that only asks for confirmation that an intentional deterministic fallback, tie-breaker, or design choice is desired.",
+            "Generic migration/refactor/model-config alignment concerns should default to architectural_notes unless the packet shows a visible mismatch, risky behavior path, or genuinely missing evidence.",
+            "Low-confidence broad cautions about migrations should not become findings unless the packet points to a specific failure mode the reviewer can inspect.",
+            "Generic consumer-compatibility cautions like downstream-consumer warnings should default to architectural_notes unless the packet shows a specific stale caller, mismatched consumer path, or other concrete incompatibility.",
             "If evidence is weak or incomplete, prefer a low-severity caution, missing_tests, or architectural_notes over a stronger finding.",
+            "Only emit missing_tests when the packet shows a behavior-bearing or otherwise test-worthy source change with weak or absent related test evidence.",
+            "Do not emit missing_tests for files that already list related_changed_tests.",
+            "Do not emit missing_tests for schema-only, rename-only, or test-only changes.",
+            "Optional runtime entrypoint parameter additions with defaults are usually plumbing changes, not standalone evidence that new tests are required.",
         ],
     )
