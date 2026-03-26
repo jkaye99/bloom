@@ -35,7 +35,7 @@ def build_scholar_prompt(
         "summary": packet.summary,
         "review_mode": packet.review_mode,
         "packet_profile": packet.packet_profile,
-        "architectural_memory": packet.architectural_memory,
+        "architectural_memory": packet.architectural_memory.model_dump(),
         "priority_files": serialize_priority_files(priority_entries),
         "impacts": impacts_payload,
         "neighbors": [

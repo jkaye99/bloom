@@ -1,9 +1,17 @@
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 from typing import Any
 
-import ollama
+try:
+    import ollama  # type: ignore
+except ModuleNotFoundError:  # pragma: no cover - exercised in tests via monkeypatch
+    class _MissingClient:
+        def __init__(self, *args, **kwargs) -> None:
+            raise ModuleNotFoundError("ollama")
+
+    ollama = SimpleNamespace(Client=_MissingClient, ResponseError=Exception)
 
 from .base import JsonModeProvider
 from .config import JsonMode, NativeJsonMode
@@ -96,6 +104,8 @@ class OllamaProvider(JsonModeProvider):
             return self.client.chat(**kwargs)
         except ollama.ResponseError as exc:
             raise self._map_response_error(exc) from exc
+        except ModuleNotFoundError:
+            raise
         except Exception as exc:
             raise ProviderConfigError(
                 f"Could not connect to Ollama at {self.base_url}. "
@@ -118,22 +128,13 @@ class OllamaProvider(JsonModeProvider):
 
         return None
 
-    def _map_response_error(self, exc: ollama.ResponseError) -> Exception:
+    def _map_response_error(self, exc: Exception) -> Exception:
         status_code = getattr(exc, "status_code", None)
-        error_text = str(exc).strip()
-        lowered = error_text.lower()
-
-        if status_code == 404 and "model" in lowered:
-            return ProviderConfigError(
-                f"Ollama model '{self.model}' is not available at {self.base_url}."
-            )
+        message = str(exc).strip()
 
         if status_code == 404:
-            return ProviderConfigError(
-                f"Ollama endpoint was not found at {self.base_url}."
+            return ProviderRequestError(
+                f"Ollama model '{self.model}' was not found at {self.base_url}."
             )
 
-        if status_code == 400:
-            return ProviderRequestError(f"Ollama rejected the request: {error_text}")
-
-        return ProviderRequestError(f"Ollama request failed: {error_text}")
+        return ProviderRequestError(f"Ollama request failed: {message}")

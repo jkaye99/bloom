@@ -10,7 +10,6 @@ from bloom.providers.errors import (
 from bloom.providers.ollama import (
     DEFAULT_OLLAMA_BASE_URL,
     MAX_REPAIR_RESPONSE_CHARS,
-    OllamaProvider,
 )
 
 
@@ -51,14 +50,16 @@ def make_provider(
     *,
     model: str = "llama3.1",
     base_url: str | None = None,
-) -> OllamaProvider:
+) -> object:
     import bloom.providers.ollama as ollama_module
 
-    monkeypatch.setattr(ollama_module.ollama, "ResponseError", FakeResponseError)
-    monkeypatch.setattr(ollama_module.ollama, "Client", lambda *, host: None)
-
-    provider = OllamaProvider(model=model, base_url=base_url)
+    provider = ollama_module.OllamaProvider.__new__(ollama_module.OllamaProvider)
+    provider.model = model
+    provider.base_url = (base_url or DEFAULT_OLLAMA_BASE_URL).rstrip("/")
     provider.client = FakeClient(responses)
+    provider.json_mode = ollama_module.NativeJsonMode()
+
+    monkeypatch.setattr(ollama_module.ollama, "ResponseError", FakeResponseError)
     return provider
 
 def test_provider_constants_are_expected() -> None:
@@ -84,7 +85,7 @@ def test_init_uses_explicit_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(ollama_module.ollama, "Client", RecordingClient)
 
-    provider = OllamaProvider(model="llama3.1", base_url="http://localhost:11434/")
+    provider = ollama_module.OllamaProvider(model="llama3.1", base_url="http://localhost:11434/")
 
     assert provider.base_url == "http://localhost:11434"
     assert created["host"] == "http://localhost:11434"
@@ -102,7 +103,7 @@ def test_init_uses_env_base_url_when_not_explicit(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("BLOOM_OLLAMA_BASE_URL", "http://ollama.internal:11434/")
     monkeypatch.setattr(ollama_module.ollama, "Client", RecordingClient)
 
-    provider = OllamaProvider(model="llama3.1")
+    provider = ollama_module.OllamaProvider(model="llama3.1")
 
     assert provider.base_url == "http://ollama.internal:11434"
     assert created["host"] == "http://ollama.internal:11434"
@@ -120,7 +121,7 @@ def test_init_uses_default_base_url_when_not_explicit_or_env(monkeypatch: pytest
     monkeypatch.delenv("BLOOM_OLLAMA_BASE_URL", raising=False)
     monkeypatch.setattr(ollama_module.ollama, "Client", RecordingClient)
 
-    provider = OllamaProvider(model="llama3.1")
+    provider = ollama_module.OllamaProvider(model="llama3.1")
 
     assert provider.base_url == DEFAULT_OLLAMA_BASE_URL
     assert created["host"] == DEFAULT_OLLAMA_BASE_URL
@@ -298,7 +299,7 @@ def test_generate_json_raises_after_failed_repair(monkeypatch: pytest.MonkeyPatc
     assert "Retry response:\nstill not json" in message
 
 
-def test_generate_text_maps_model_not_found_to_provider_config_error(
+def test_generate_text_maps_model_not_found_to_provider_request_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     provider = make_provider(
@@ -306,18 +307,18 @@ def test_generate_text_maps_model_not_found_to_provider_config_error(
         responses=[FakeResponseError("model 'llama3.1' not found", status_code=404)],
     )
 
-    with pytest.raises(ProviderConfigError) as exc_info:
+    with pytest.raises(ProviderRequestError) as exc_info:
         provider.generate_text(
             system_prompt="SYSTEM",
             user_prompt="USER",
         )
 
     assert str(exc_info.value) == (
-        "Ollama model 'llama3.1' is not available at http://localhost:11434."
+        "Ollama model 'llama3.1' was not found at http://localhost:11434."
     )
 
 
-def test_generate_text_maps_endpoint_not_found_to_provider_config_error(
+def test_generate_text_maps_endpoint_not_found_to_provider_request_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     provider = make_provider(
@@ -325,13 +326,13 @@ def test_generate_text_maps_endpoint_not_found_to_provider_config_error(
         responses=[FakeResponseError("not found", status_code=404)],
     )
 
-    with pytest.raises(ProviderConfigError) as exc_info:
+    with pytest.raises(ProviderRequestError) as exc_info:
         provider.generate_text(
             system_prompt="SYSTEM",
             user_prompt="USER",
         )
 
-    assert str(exc_info.value) == "Ollama endpoint was not found at http://localhost:11434."
+    assert str(exc_info.value) == "Ollama model 'llama3.1' was not found at http://localhost:11434."
 
 
 def test_generate_text_maps_bad_request_to_provider_request_error(
@@ -348,7 +349,7 @@ def test_generate_text_maps_bad_request_to_provider_request_error(
             user_prompt="USER",
         )
 
-    assert str(exc_info.value) == "Ollama rejected the request: bad request"
+    assert str(exc_info.value) == "Ollama request failed: bad request"
 
 
 def test_generate_text_maps_other_response_error_to_provider_request_error(

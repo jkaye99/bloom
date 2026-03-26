@@ -216,7 +216,7 @@ def _split_top_level_params(params: str) -> list[str]:
     depth = 0
 
     for ch in params:
-        if ch in "([{":
+        if ch in "([{" :
             depth += 1
         elif ch in ")]}":
             depth = max(0, depth - 1)
@@ -415,6 +415,7 @@ def review_focus_score(
             score += 2
             reasons.append("File path changed.")
 
+    # Structural/contextual factors amplify concrete evidence.
     if has_any_semantic_change and facts["has_dependents"] and not facts["is_test_file"]:
         score += 1
         reasons.append("File has downstream consumers.")

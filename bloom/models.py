@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias
+from typing import Literal, TypeAlias
 
 from pydantic import Field, ValidationError, field_validator
 
@@ -209,6 +209,55 @@ class LargeRefactorTriage(StrictBloomModel):
     reasons: list[str] = Field(default_factory=list)
 
 
+class MemoryFileStats(StrictBloomMutableModel):
+    times_seen: int = Field(default=0, ge=0)
+    times_high_risk: int = Field(default=0, ge=0)
+    times_high_focus: int = Field(default=0, ge=0)
+    max_risk_score: int = Field(default=0, ge=0)
+    max_review_focus_score: int = Field(default=0, ge=0)
+    last_change_origin: ChangeOrigin | Literal[""] = ""
+    last_seen_run: int = Field(default=0, ge=0)
+
+
+class MemoryState(StrictBloomMutableModel):
+    version: int = Field(default=1, ge=0)
+    runs: int = Field(default=0, ge=0)
+    files: dict[str, MemoryFileStats] = Field(default_factory=dict)
+    recurring_finding_counts: dict[str, int] = Field(default_factory=dict)
+    recent_architectural_notes: list[str] = Field(default_factory=list)
+
+    @field_validator("recurring_finding_counts")
+    @classmethod
+    def _validate_recurring_finding_counts(cls, value: dict[str, int]) -> dict[str, int]:
+        for key, count in value.items():
+            if count < 0:
+                raise ValueError(
+                    f"recurring_finding_counts[{key!r}] must be non-negative."
+                )
+        return value
+
+
+class MemoryHotspot(StrictBloomModel):
+    path: str
+    times_seen: int = Field(default=0, ge=0)
+    times_high_risk: int = Field(default=0, ge=0)
+    times_high_focus: int = Field(default=0, ge=0)
+    max_risk_score: int = Field(default=0, ge=0)
+    max_review_focus_score: int = Field(default=0, ge=0)
+
+
+class RecurringFindingTitle(StrictBloomModel):
+    title: str
+    count: int = Field(ge=0)
+
+
+class MemorySummary(StrictBloomModel):
+    runs: int = Field(default=0, ge=0)
+    known_hotspots: list[MemoryHotspot] = Field(default_factory=list)
+    recurring_finding_titles: list[RecurringFindingTitle] = Field(default_factory=list)
+    recent_architectural_notes: list[str] = Field(default_factory=list)
+
+
 class ReviewPacket(StrictBloomModel):
     repo_root: str
     base_ref: str
@@ -217,7 +266,7 @@ class ReviewPacket(StrictBloomModel):
     packet_profile: PacketProfile = "standard"
     triage_mode: TriageMode = "standard"
     large_refactor: LargeRefactorTriage = Field(default_factory=LargeRefactorTriage)
-    architectural_memory: dict[str, Any]
+    architectural_memory: MemorySummary = Field(default_factory=MemorySummary)
     changed_files: list[ChangedFile]
     impacts: list[FileImpact]
     neighbors: list[NeighborContext]
@@ -270,55 +319,6 @@ class ScholarNote(StrictBloomModel):
 class ScholarResult(StrictBloomModel):
     notes: list[ScholarNote] = Field(default_factory=list)
     summary: str = ""
-
-
-class MemoryFileStats(StrictBloomMutableModel):
-    times_seen: int = Field(default=0, ge=0)
-    times_high_risk: int = Field(default=0, ge=0)
-    times_high_focus: int = Field(default=0, ge=0)
-    max_risk_score: int = Field(default=0, ge=0)
-    max_review_focus_score: int = Field(default=0, ge=0)
-    last_change_origin: ChangeOrigin | Literal[""] = ""
-    last_seen_run: int = Field(default=0, ge=0)
-
-
-class MemoryState(StrictBloomMutableModel):
-    version: int = Field(default=1, ge=0)
-    runs: int = Field(default=0, ge=0)
-    files: dict[str, MemoryFileStats] = Field(default_factory=dict)
-    recurring_finding_counts: dict[str, int] = Field(default_factory=dict)
-    recent_architectural_notes: list[str] = Field(default_factory=list)
-
-    @field_validator("recurring_finding_counts")
-    @classmethod
-    def _validate_recurring_finding_counts(cls, value: dict[str, int]) -> dict[str, int]:
-        for key, count in value.items():
-            if count < 0:
-                raise ValueError(
-                    f"recurring_finding_counts[{key!r}] must be non-negative."
-                )
-        return value
-
-
-class MemoryHotspot(StrictBloomModel):
-    path: str
-    times_seen: int = Field(ge=0)
-    times_high_risk: int = Field(ge=0)
-    times_high_focus: int = Field(ge=0)
-    max_risk_score: int = Field(ge=0)
-    max_review_focus_score: int = Field(ge=0)
-
-
-class RecurringFindingTitle(StrictBloomModel):
-    title: str
-    count: int = Field(ge=0)
-
-
-class MemorySummary(StrictBloomModel):
-    runs: int = Field(default=0, ge=0)
-    known_hotspots: list[MemoryHotspot] = Field(default_factory=list)
-    recurring_finding_titles: list[RecurringFindingTitle] = Field(default_factory=list)
-    recent_architectural_notes: list[str] = Field(default_factory=list)
 
 
 class ReviewDebugModels(StrictBloomModel):

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from .models import FileImpact, ReviewFinding, ReviewPacket, ReviewResult
+from .utils import dedupe_keep_order, group_impacts_by_path
 
 
 _GENERIC_CAUTION_TERMS = (
@@ -78,17 +79,6 @@ _GENERIC_CAUTION_FILE_ROLES = {
 _PATH_RE = re.compile(r"[A-Za-z0-9_./-]+\.[A-Za-z0-9_]+")
 
 
-def _dedupe_keep_order(values: list[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for value in values:
-        if not value or value in seen:
-            continue
-        seen.add(value)
-        result.append(value)
-    return result
-
-
 def _finding_text(finding: ReviewFinding) -> str:
     return " ".join(
         part
@@ -100,13 +90,6 @@ def _finding_text(finding: ReviewFinding) -> str:
         ]
         if part
     ).lower()
-
-
-def _impacts_by_path(packet: ReviewPacket) -> dict[str, list[FileImpact]]:
-    grouped: dict[str, list[FileImpact]] = {}
-    for impact in packet.impacts:
-        grouped.setdefault(impact.path, []).append(impact)
-    return grouped
 
 
 def _has_concrete_text_signal(text: str) -> bool:
@@ -121,7 +104,7 @@ def _mentioned_other_paths(text: str, current_path: str) -> list[str]:
         if normalized == current:
             continue
         found.append(normalized)
-    return _dedupe_keep_order(found)
+    return dedupe_keep_order(found)
 
 
 def _has_specific_consumer_evidence(
@@ -229,7 +212,7 @@ def refine_review_result(
     packet: ReviewPacket,
     result: ReviewResult,
 ) -> ReviewResult:
-    impacts_by_path = _impacts_by_path(packet)
+    impacts_by_path = group_impacts_by_path(packet.impacts)
 
     kept_findings: list[ReviewFinding] = []
     architectural_notes = list(result.architectural_notes)
@@ -247,6 +230,6 @@ def refine_review_result(
     return result.model_copy(
         update={
             "findings": kept_findings,
-            "architectural_notes": _dedupe_keep_order(architectural_notes),
+            "architectural_notes": dedupe_keep_order(architectural_notes),
         }
     )

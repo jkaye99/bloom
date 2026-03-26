@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from bloom.models import ReviewPacket
+from bloom.models import ReviewPacket, ScholarResult, ScoutResult
 from bloom.priorities import ordered_priority_impacts
 
 from .scribe_spec import SCRIBE_OUTPUT_SCHEMA, SCRIBE_SYSTEM_PROMPT, scribe_rules
@@ -15,8 +15,8 @@ from .shared import to_json
 def build_scribe_prompt(
     packet: ReviewPacket,
     priority_entries: list[tuple[str, str]],
-    scout_result: dict,
-    scholar_result: dict,
+    scout_result: ScoutResult,
+    scholar_result: ScholarResult,
 ) -> str:
     selected_impacts = ordered_priority_impacts(packet, priority_entries)
 
@@ -36,12 +36,12 @@ def build_scribe_prompt(
         "summary": packet.summary,
         "review_mode": packet.review_mode,
         "packet_profile": packet.packet_profile,
-        "architectural_memory": packet.architectural_memory,
+        "architectural_memory": packet.architectural_memory.model_dump(),
         "changed_file_overview": changed_file_overview,
         "priority_files": serialize_priority_files(priority_entries),
         "priority_impacts": priority_impacts,
-        "scout": scout_result,
-        "scholar": scholar_result,
+        "scout": scout_result.model_dump(),
+        "scholar": scholar_result.model_dump(),
     }
 
     return (

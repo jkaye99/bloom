@@ -2,13 +2,25 @@ from __future__ import annotations
 
 import pytest
 
-from bloom.settings import load_settings
-
 
 @pytest.fixture(autouse=True)
-def clear_bloom_settings_cache():
-    load_settings.cache_clear()
-    try:
-        yield
-    finally:
-        load_settings.cache_clear()
+def isolate_environment(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("BLOOM_DEFAULT_LLM", raising=False)
+    monkeypatch.delenv("BLOOM_SCOUT_LLM", raising=False)
+    monkeypatch.delenv("BLOOM_SCHOLAR_LLM", raising=False)
+    monkeypatch.delenv("BLOOM_SCRIBE_LLM", raising=False)
+    monkeypatch.delenv("BLOOM_INCLUDE_LOCKFILES", raising=False)
+    monkeypatch.delenv("BLOOM_REPO_AWARE_ANALYSIS_CONFIG", raising=False)
+    monkeypatch.delenv("BLOOM_JSON_OUT", raising=False)
+    monkeypatch.delenv("BLOOM_MD_OUT", raising=False)
+    monkeypatch.delenv("BLOOM_PACKET_OUT", raising=False)
+    monkeypatch.delenv("BLOOM_DEBUG_LLM_OUT", raising=False)
+    monkeypatch.delenv("BLOOM_PACKET_PROFILE", raising=False)
+    monkeypatch.delenv("BLOOM_GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("BLOOM_OLLAMA_BASE_URL", raising=False)
+    monkeypatch.delenv("BLOOM_OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("BLOOM_OPENAI_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    yield

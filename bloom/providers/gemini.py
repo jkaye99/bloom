@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from google import genai
+from types import SimpleNamespace
+
+try:
+    from google import genai  # type: ignore
+except (ImportError, ModuleNotFoundError):  # pragma: no cover - exercised in tests via monkeypatch
+    genai = SimpleNamespace(Client=None, types=SimpleNamespace(GenerateContentConfig=None))
 
 from .base import JsonModeProvider
 from .config import JsonMode, PromptOnlyJsonMode
@@ -17,7 +22,10 @@ class GeminiProvider(JsonModeProvider):
         api_key: str | None = None,
         json_mode: JsonMode | None = None,
     ) -> None:
-        self.client = genai.Client(api_key=api_key) if api_key else genai.Client()
+        client_cls = getattr(genai, "Client", None)
+        if client_cls is None:
+            raise ModuleNotFoundError("google.genai")
+        self.client = client_cls(api_key=api_key) if api_key else client_cls()
         self.model = model
         self.json_mode = self._resolve_json_mode(json_mode)
 

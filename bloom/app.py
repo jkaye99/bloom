@@ -17,6 +17,7 @@ from .memory import load_memory, summarize_memory, update_memory
 from .models import (
     ChangedFile,
     LlmTarget,
+    MemorySummary,
     PacketProfile,
     ReviewLlmTargets,
     ReviewPacket,
@@ -129,17 +130,8 @@ def run_review_job(
         )
 
     memory_state = load_memory(repo_root)
-    memory_summary = summarize_memory(memory_state)
-    architectural_memory = (
-        memory_summary.model_dump()
-        if hasattr(memory_summary, "model_dump")
-        else memory_summary
-    )
-    memory_runs_before = (
-        memory_summary.runs
-        if hasattr(memory_summary, "runs")
-        else int(memory_summary.get("runs", 0))
-    )
+    memory_summary = MemorySummary.model_validate(summarize_memory(memory_state))
+    memory_runs_before = memory_summary.runs
     analysis_config = build_analysis_config(
         repo_root,
         enabled=resolved_repo_aware_analysis_config,
@@ -152,7 +144,7 @@ def run_review_job(
         changed_files=changed_files,
         review_mode=mode,
         packet_profile=resolved_packet_profile,
-        architectural_memory=architectural_memory,
+        architectural_memory=memory_summary,
         analysis_config=analysis_config,
     )
 

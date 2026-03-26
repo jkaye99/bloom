@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from pydantic import Field
+from pydantic import ConfigDict
 
-from bloom.models import ChangeOrigin
-from bloom.schema import BloomModel
+from bloom.models import ScoutPriority, ScoutResult
 from .shared import join_rules, json_only_rules
 
 
-SCOUT_SYSTEM_PROMPT = """\
-You are an experienced software engineer performing pull request triage.
+SCOUT_SYSTEM_PROMPT = """You are an experienced software engineer performing pull request triage.
 
 Your only job is to rank the changed file entries that deserve the deepest review attention.
 
@@ -39,13 +37,12 @@ How to prioritize:
 """
 
 
-class ScoutPriorityFileOutput(BloomModel):
-    path: str
-    change_origin: ChangeOrigin
-    reason: str
+class ScoutPriorityFileOutput(ScoutPriority):
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True, json_schema_extra={"additionalProperties": False})
 
 
-class ScoutOutput(BloomModel):
+class ScoutOutput(ScoutResult):
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True, json_schema_extra={"additionalProperties": False})
     priority_files: list[ScoutPriorityFileOutput]
     summary: str
 

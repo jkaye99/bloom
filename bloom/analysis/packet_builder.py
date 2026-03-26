@@ -7,13 +7,14 @@ from typing import Any
 from bloom.models import (
     ChangedFile,
     FileImpact,
-    FileRole,
     LargeRefactorTriage,
+    MemorySummary,
     NeighborContext,
     PacketProfile,
     ReviewPacket,
     SemanticChange,
 )
+from bloom.utils import LARGE_REFACTOR_REPRESENTATIVE_ROLES, dedupe_keep_order
 
 from . import lorekeeper_adapter
 from .graph_context import (
@@ -38,31 +39,9 @@ from .skeletons import (
 )
 
 
-_LARGE_REFACTOR_REPRESENTATIVE_ROLES: tuple[FileRole, ...] = (
-    "core_contract",
-    "runtime_orchestration",
-    "provider_behavior",
-    "settings_configuration",
-    "persistence",
-    "analysis_boundary",
-    "test_support",
-)
-
-
-def _dedupe_keep_order(values: list[FileRole]) -> list[FileRole]:
-    seen: set[FileRole] = set()
-    result: list[FileRole] = []
-    for value in values:
-        if value in seen:
-            continue
-        seen.add(value)
-        result.append(value)
-    return result
-
-
 def _build_large_refactor_triage(impacts: list[FileImpact]) -> tuple[str, LargeRefactorTriage]:
     changed_file_count = len(impacts)
-    role_buckets_touched = _dedupe_keep_order([impact.file_role for impact in impacts])
+    role_buckets_touched = dedupe_keep_order([impact.file_role for impact in impacts])
     distinct_role_count = len(role_buckets_touched)
     distinct_cluster_count = len({impact.cluster_id for impact in impacts if impact.cluster_id})
     behavioral_file_count = sum(1 for impact in impacts if impact.is_behavioral)
@@ -90,7 +69,7 @@ def _build_large_refactor_triage(impacts: list[FileImpact]) -> tuple[str, LargeR
 
     representative_roles = [
         role
-        for role in _LARGE_REFACTOR_REPRESENTATIVE_ROLES
+        for role in LARGE_REFACTOR_REPRESENTATIVE_ROLES
         if role in set(role_buckets_touched)
     ]
 
@@ -250,7 +229,7 @@ def build_review_packet(
     *,
     review_mode: str,
     packet_profile: PacketProfile = "standard",
-    architectural_memory: dict,
+    architectural_memory: MemorySummary,
     analysis_config: Any | None = None,
 ) -> ReviewPacket:
     files = list_project_files(repo_root, analysis_config=analysis_config)

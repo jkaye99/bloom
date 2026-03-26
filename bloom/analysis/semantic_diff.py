@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING, Any
 
 from bloom.models import ChangedFile, SemanticChange
 
-from .skeletons import item_decorator_map, item_map, read_file, safe_skeleton_from_content
+from .skeletons import (
+    item_decorator_map,
+    item_identity,
+    item_map,
+    read_file,
+    safe_skeleton_from_content,
+)
 
 if TYPE_CHECKING:
     from lorekeeper import PySkeleton
@@ -74,17 +80,10 @@ def _sorted_keys(
     return sorted(set(left) | set(right))
 
 
-def _item_identity(item: Any) -> tuple[str, str]:
-    qualified_name = getattr(item, "qualified_name", None)
-    if qualified_name:
-        return (str(item.kind), qualified_name)
-    return (str(item.kind), item.name)
-
-
 def _item_object_map(skel: PySkeleton | None) -> dict[tuple[str, str], Any]:
     if skel is None:
         return {}
-    return {_item_identity(item): item for item in skel.items}
+    return {item_identity(item): item for item in skel.items}
 
 
 def _optional_text(value: Any) -> str | None:

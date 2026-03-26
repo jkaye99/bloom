@@ -1,35 +1,15 @@
 from __future__ import annotations
 
 from bloom.models import FileImpact, FileRole, ReviewPacket, ScoutResult
+from bloom.utils import LARGE_REFACTOR_REPRESENTATIVE_ROLES, impact_sort_key
 
 
 PriorityEntry = tuple[str, str]
 SCOUT_MAX_PRIORITY_FILES = 8
 SCHOLAR_MAX_PRIORITY_FILES = 4
 
-_LARGE_REFACTOR_REPRESENTATIVE_ROLES: tuple[FileRole, ...] = (
-    "core_contract",
-    "runtime_orchestration",
-    "provider_behavior",
-    "settings_configuration",
-    "persistence",
-    "analysis_boundary",
-    "test_support",
-)
-
-
-def _impact_sort_key(impact: FileImpact) -> tuple[int, int, int, str, str]:
-    return (
-        -impact.review_focus_score,
-        -impact.risk_score,
-        0 if impact.is_behavioral else 1,
-        impact.path,
-        impact.change_origin,
-    )
-
-
 def _sorted_impacts(packet: ReviewPacket) -> list[FileImpact]:
-    return sorted(packet.impacts, key=_impact_sort_key)
+    return sorted(packet.impacts, key=impact_sort_key)
 
 
 def _entry_for_impact(impact: FileImpact) -> PriorityEntry:
@@ -118,7 +98,7 @@ def large_refactor_priority_entries(packet: ReviewPacket) -> list[PriorityEntry]
     touched_roles = set(packet.large_refactor.role_buckets_touched)
     representative_roles = [
         role
-        for role in _LARGE_REFACTOR_REPRESENTATIVE_ROLES
+        for role in LARGE_REFACTOR_REPRESENTATIVE_ROLES
         if role in touched_roles
     ]
 

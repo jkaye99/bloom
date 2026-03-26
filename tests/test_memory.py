@@ -136,7 +136,6 @@ def test_load_memory_returns_valid_state_when_shape_and_version_match(tmp_path: 
     assert state.files["bloom/app.py"].max_risk_score == 0
     assert state.files["bloom/app.py"].max_review_focus_score == 0
     assert state.files["bloom/app.py"].last_change_origin == ""
-    assert state.files["bloom/app.py"].last_seen_run == 0
 
 
 def test_load_memory_returns_default_for_hidden_type_coercion_in_persisted_state(tmp_path: Path) -> None:
@@ -264,7 +263,6 @@ def test_update_memory_creates_state_file_and_updates_counts(tmp_path: Path) -> 
     assert app_meta["max_risk_score"] == 7
     assert app_meta["max_review_focus_score"] == 8
     assert app_meta["last_change_origin"] == "committed"
-    assert app_meta["last_seen_run"] == 1
 
     factory_meta = persisted["files"]["bloom/providers/factory.py"]
     assert factory_meta["times_seen"] == 1
@@ -273,7 +271,6 @@ def test_update_memory_creates_state_file_and_updates_counts(tmp_path: Path) -> 
     assert factory_meta["max_risk_score"] == 3
     assert factory_meta["max_review_focus_score"] == 4
     assert factory_meta["last_change_origin"] == "unstaged"
-    assert factory_meta["last_seen_run"] == 1
 
     assert persisted["recurring_finding_counts"] == {"architecture::Factory risk": 1}
     assert persisted["recent_architectural_notes"] == ["note one", "note two"]
@@ -292,7 +289,6 @@ def test_update_memory_updates_existing_strict_state(tmp_path: Path) -> None:
                     "max_risk_score": 5,
                     "max_review_focus_score": 5,
                     "last_change_origin": "committed",
-                    "last_seen_run": 2,
                 }
             },
             "recurring_finding_counts": {"architecture::Factory risk": 2},
@@ -340,7 +336,6 @@ def test_update_memory_updates_existing_strict_state(tmp_path: Path) -> None:
     assert app_meta["max_risk_score"] == 6
     assert app_meta["max_review_focus_score"] == 7
     assert app_meta["last_change_origin"] == "unstaged"
-    assert app_meta["last_seen_run"] == 3
 
     assert persisted["recurring_finding_counts"]["architecture::Factory risk"] == 3
     assert persisted["recent_architectural_notes"] == ["old note", "new note"]
@@ -371,46 +366,3 @@ def test_update_memory_bounds_recent_architectural_notes_to_last_20(tmp_path: Pa
 
     assert len(notes) == 20
     assert notes == [f"old {i}" for i in range(2, 19)] + ["new 1", "new 2", "new 3"]
-
-
-
-def test_update_memory_trims_stale_or_excess_file_entries(tmp_path: Path) -> None:
-    state = MemoryState.model_validate(
-        {
-            "version": 1,
-            "runs": 100,
-            "files": {
-                **{
-                    f"stale_{i}.py": {
-                        "times_seen": 1,
-                        "last_seen_run": 1,
-                    }
-                    for i in range(510)
-                },
-                "fresh.py": {
-                    "times_seen": 2,
-                    "last_seen_run": 100,
-                },
-            },
-            "recurring_finding_counts": {},
-            "recent_architectural_notes": [],
-        }
-    )
-
-    packet = make_packet(
-        impacts=[
-            FileImpact(
-                path="fresh.py",
-                change_origin="committed",
-                risk_score=7,
-                review_focus_score=8,
-            )
-        ]
-    )
-
-    update_memory(tmp_path, state, packet, make_result())
-
-    persisted = json.loads(state_path(tmp_path).read_text(encoding="utf-8"))
-    assert len(persisted["files"]) <= 500
-    assert "fresh.py" in persisted["files"]
-

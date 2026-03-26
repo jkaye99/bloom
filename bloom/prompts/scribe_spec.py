@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from pydantic import Field
+from pydantic import ConfigDict
 
-from bloom.models import ConfidenceLevel, FindingCategory, RiskLevel
-from bloom.schema import BloomModel
+from bloom.models import MissingTest, ReviewFinding, ReviewResult, RiskLevel
 from .shared import join_rules, json_only_rules
 
 
-SCRIBE_SYSTEM_PROMPT = """\
-You are an experienced software engineer writing the final first-pass review.
+SCRIBE_SYSTEM_PROMPT = """You are an experienced software engineer writing the final first-pass review.
 
 Your job is to make human review easier, not to rewrite the code.
 
@@ -56,23 +54,16 @@ Confidence guidance:
 """
 
 
-class ScribeFindingOutput(BloomModel):
-    category: FindingCategory
-    severity: RiskLevel
-    file: str
-    title: str
-    evidence: str
-    explanation: str
-    suggestion: str
-    confidence: ConfidenceLevel
+class ScribeFindingOutput(ReviewFinding):
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True, json_schema_extra={"additionalProperties": False})
 
 
-class MissingTestOutput(BloomModel):
-    file: str
-    reason: str
+class MissingTestOutput(MissingTest):
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True, json_schema_extra={"additionalProperties": False})
 
 
-class ScribeOutput(BloomModel):
+class ScribeOutput(ReviewResult):
+    model_config = ConfigDict(extra="ignore", frozen=True, strict=True, json_schema_extra={"additionalProperties": False})
     summary: str
     overall_risk: RiskLevel
     findings: list[ScribeFindingOutput]

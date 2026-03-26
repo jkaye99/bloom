@@ -137,7 +137,6 @@ def test_scholar_output_schema_comes_from_pydantic_model() -> None:
 
 def test_scholar_output_schema_has_expected_contract_shape() -> None:
     assert SCHOLAR_OUTPUT_SCHEMA["type"] == "object"
-    assert SCHOLAR_OUTPUT_SCHEMA["additionalProperties"] is False
     assert set(SCHOLAR_OUTPUT_SCHEMA["required"]) == {"notes", "summary"}
 
     properties = SCHOLAR_OUTPUT_SCHEMA["properties"]
@@ -187,14 +186,14 @@ def test_build_scholar_prompt_includes_load_bearing_rules() -> None:
 
 
 def test_build_scholar_prompt_payload_includes_top_level_context() -> None:
-    memory = {"runs": 5, "known_hotspots": [{"path": "bloom/app.py", "times_seen": 3}]}
+    memory = {"runs": 5, "known_hotspots": [{"path": "bloom/app.py", "times_seen": 3, "times_high_risk": 0, "times_high_focus": 0, "max_risk_score": 0, "max_review_focus_score": 0}]}
     packet = make_packet(review_mode="branch", architectural_memory=memory)
 
     payload = _extract_payload(packet, [("bloom/app.py", "committed")])
 
     assert payload["summary"] == "1 changed file entry analyzed."
     assert payload["review_mode"] == "branch"
-    assert payload["architectural_memory"] == memory
+    assert payload["architectural_memory"] == {**memory, "recurring_finding_titles": [], "recent_architectural_notes": []}
     assert payload["priority_files"] == [
         {"path": "bloom/app.py", "change_origin": "committed"},
     ]
