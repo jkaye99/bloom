@@ -210,6 +210,33 @@ def risk_score_and_reasoning(
     return min(score, 10), reasons, flags
 
 
+def _split_top_level_params(params: str) -> list[str]:
+    parts: list[str] = []
+    current: list[str] = []
+    depth = 0
+
+    for ch in params:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+
+        if ch == "," and depth == 0:
+            part = "".join(current).strip()
+            if part:
+                parts.append(part)
+            current = []
+            continue
+
+        current.append(ch)
+
+    tail = "".join(current).strip()
+    if tail:
+        parts.append(tail)
+
+    return parts
+
+
 def is_annotation_only_change(change: SemanticChange) -> bool:
     """Return True if a signature change appears to be annotation-only.
 
@@ -238,7 +265,7 @@ def is_annotation_only_change(change: SemanticChange) -> bool:
             return signature
 
         stripped_params: list[str] = []
-        for raw_param in params.split(","):
+        for raw_param in _split_top_level_params(params):
             part = raw_param.strip()
             if not part:
                 continue
@@ -388,7 +415,6 @@ def review_focus_score(
             score += 2
             reasons.append("File path changed.")
 
-    # Structural/contextual factors amplify concrete evidence.
     if has_any_semantic_change and facts["has_dependents"] and not facts["is_test_file"]:
         score += 1
         reasons.append("File has downstream consumers.")

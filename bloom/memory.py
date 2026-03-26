@@ -16,6 +16,8 @@ from .models import (
 
 
 STATE_VERSION = 1
+MAX_MEMORY_FILES = 500
+MAX_MEMORY_STALE_RUNS = 50
 
 
 def state_path(repo_root: Path) -> Path:
@@ -101,6 +103,7 @@ def update_memory(
             impact.review_focus_score,
         )
         meta.last_change_origin = impact.change_origin
+        meta.last_seen_run = state.runs
 
     for finding in result.findings:
         key = f"{finding.category}::{finding.title}"
@@ -113,6 +116,7 @@ def update_memory(
             state.recent_architectural_notes.append(note.strip())
 
     state.recent_architectural_notes = state.recent_architectural_notes[-20:]
+    _trim_memory_files(state)
 
     path = state_path(repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -121,3 +125,30 @@ def update_memory(
 
 def _default_state() -> MemoryState:
     return MemoryState(version=STATE_VERSION)
+
+
+
+def _trim_memory_files(state: MemoryState) -> None:
+    if len(state.files) <= MAX_MEMORY_FILES:
+        stale_cutoff = max(0, state.runs - MAX_MEMORY_STALE_RUNS)
+        stale_paths = [
+            path
+            for path, meta in state.files.items()
+            if meta.last_seen_run and meta.last_seen_run < stale_cutoff
+        ]
+        for path in stale_paths:
+            state.files.pop(path, None)
+        return
+
+    ranked_paths = sorted(
+        state.files,
+        key=lambda path: (
+            -state.files[path].last_seen_run,
+            -state.files[path].times_high_focus,
+            -state.files[path].times_high_risk,
+            -state.files[path].times_seen,
+            path,
+        ),
+    )
+    keep = set(ranked_paths[:MAX_MEMORY_FILES])
+    state.files = {path: state.files[path] for path in ranked_paths if path in keep}

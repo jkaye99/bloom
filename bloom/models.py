@@ -279,6 +279,7 @@ class MemoryFileStats(StrictBloomMutableModel):
     max_risk_score: int = Field(default=0, ge=0)
     max_review_focus_score: int = Field(default=0, ge=0)
     last_change_origin: ChangeOrigin | Literal[""] = ""
+    last_seen_run: int = Field(default=0, ge=0)
 
 
 class MemoryState(StrictBloomMutableModel):

@@ -148,6 +148,7 @@ def _diff_skeletons(
     after_items = item_map(after_skel)
 
     added_or_removed_keys: set[tuple[str, str]] = set()
+    signature_changed_keys: set[tuple[str, str]] = set()
 
     for item_kind, name in _sorted_keys(before_items, after_items):
         key = (item_kind, name)
@@ -175,6 +176,7 @@ def _diff_skeletons(
                 )
             )
         elif old_sig != new_sig:
+            signature_changed_keys.add(key)
             changes.append(
                 _StructuredChange(
                     kind="signature_changed",
@@ -222,7 +224,7 @@ def _diff_skeletons(
 
     for item_kind, name in _sorted_keys(before_objects, after_objects):
         key = (item_kind, name)
-        if key in added_or_removed_keys:
+        if key in added_or_removed_keys or key in signature_changed_keys:
             continue
 
         before_item = before_objects.get(key)

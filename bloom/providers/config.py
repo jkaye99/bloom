@@ -47,7 +47,7 @@ class OpenAICompatibleProviderConfig(BloomModel):
     model: str
     api_key: str | None = None
     base_url: str
-    json_mode: PromptOnlyJsonMode = Field(default_factory=PromptOnlyJsonMode)
+    json_mode: JsonMode = Field(default_factory=PromptOnlyJsonMode)
 
 
 ProviderConfig: TypeAlias = Annotated[

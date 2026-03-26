@@ -92,7 +92,7 @@ def collect_neighbor_candidates(
         for dependent in impact.dependents:
             _add_relation(relations, dependent, "dependent", changed_set=changed_set)
 
-        members = getattr(impact, "cluster_members", getattr(impact, "component_members", []))
+        members = impact.cluster_members
         for member in members:
             _add_relation(relations, member, "same_component", changed_set=changed_set)
 
