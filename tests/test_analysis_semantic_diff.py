@@ -280,21 +280,6 @@ def test_diff_skeletons_uses_qualified_name_to_distinguish_same_method_names() -
             name="Service.run",
             old="def run(self): ...",
             new="def run(self, payload): ...",
-        ),
-        _StructuredChange(
-            kind="parameters_changed",
-            item_kind="Function",
-            name="Service.run",
-            old=(),
-            new=(),
-        ),
-    ] or _diff_skeletons(old, new) == [
-        _StructuredChange(
-            kind="signature_changed",
-            item_kind="Function",
-            name="Service.run",
-            old="def run(self): ...",
-            new="def run(self, payload): ...",
         )
     ]
 
@@ -460,14 +445,15 @@ def test_diff_skeletons_detects_parameter_change() -> None:
         ]
     )
 
-    changes = _diff_skeletons(old, new)
-    assert _StructuredChange(
-        kind="parameters_changed",
-        item_kind="Function",
-        name="run",
-        old=("x",),
-        new=("x", "y = 1"),
-    ) in changes
+    assert _diff_skeletons(old, new) == [
+        _StructuredChange(
+            kind="signature_changed",
+            item_kind="Function",
+            name="run",
+            old="def run(x): ...",
+            new="def run(x, y=1): ...",
+        )
+    ]
 
 
 def test_diff_skeletons_detects_return_annotation_change() -> None:
@@ -492,14 +478,15 @@ def test_diff_skeletons_detects_return_annotation_change() -> None:
         ]
     )
 
-    changes = _diff_skeletons(old, new)
-    assert _StructuredChange(
-        kind="return_annotation_changed",
-        item_kind="Function",
-        name="run",
-        old=None,
-        new="int",
-    ) in changes
+    assert _diff_skeletons(old, new) == [
+        _StructuredChange(
+            kind="signature_changed",
+            item_kind="Function",
+            name="run",
+            old="def run(x): ...",
+            new="def run(x) -> int: ...",
+        )
+    ]
 
 
 def test_diff_skeletons_detects_bases_change() -> None:
@@ -524,14 +511,15 @@ def test_diff_skeletons_detects_bases_change() -> None:
         ]
     )
 
-    changes = _diff_skeletons(old, new)
-    assert _StructuredChange(
-        kind="bases_changed",
-        item_kind="Class",
-        name="Service",
-        old=("BaseA",),
-        new=("BaseA", "BaseB"),
-    ) in changes
+    assert _diff_skeletons(old, new) == [
+        _StructuredChange(
+            kind="signature_changed",
+            item_kind="Class",
+            name="Service",
+            old="class Service(BaseA): ...",
+            new="class Service(BaseA, BaseB): ...",
+        )
+    ]
 
 
 def test_diff_skeletons_detects_visibility_change() -> None:
@@ -556,14 +544,15 @@ def test_diff_skeletons_detects_visibility_change() -> None:
         ]
     )
 
-    changes = _diff_skeletons(old, new)
-    assert _StructuredChange(
-        kind="visibility_changed",
-        item_kind="Function",
-        name="helper",
-        old="private",
-        new="public",
-    ) in changes
+    assert _diff_skeletons(old, new) == [
+        _StructuredChange(
+            kind="signature_changed",
+            item_kind="Function",
+            name="helper",
+            old="fn helper() { ... }",
+            new="pub fn helper() { ... }",
+        )
+    ]
 
 
 def test_diff_skeletons_detects_async_change() -> None:
@@ -588,14 +577,15 @@ def test_diff_skeletons_detects_async_change() -> None:
         ]
     )
 
-    changes = _diff_skeletons(old, new)
-    assert _StructuredChange(
-        kind="async_changed",
-        item_kind="Function",
-        name="run",
-        old="sync",
-        new="async",
-    ) in changes
+    assert _diff_skeletons(old, new) == [
+        _StructuredChange(
+            kind="signature_changed",
+            item_kind="Function",
+            name="run",
+            old="def run(): ...",
+            new="async def run(): ...",
+        )
+    ]
 
 
 def test_diff_skeletons_does_not_double_report_decorators_for_new_item() -> None:
@@ -801,4 +791,5 @@ def test_semantic_changes_includes_path_change_and_diff_results(
         new_value="new.py",
     )
     assert any(change.kind == "signature_changed" for change in changes[1:])
-    assert any(change.kind == "parameters_changed" for change in changes[1:])
+    assert not any(change.kind == "parameters_changed" for change in changes[1:])
+

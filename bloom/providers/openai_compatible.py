@@ -59,15 +59,20 @@ class OpenAICompatibleProvider(JsonModeProvider):
         *,
         system_prompt: str,
         user_prompt: str,
+        response_format: dict[str, str] | None = None,
     ) -> str:
+        request_kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+        if response_format is not None:
+            request_kwargs["response_format"] = response_format
+
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-            )
+            response = self.client.chat.completions.create(**request_kwargs)
         except openai.RateLimitError as exc:
             raise ProviderRateLimitError(
                 str(exc).strip() or "Rate limited by provider."
@@ -94,9 +99,11 @@ class OpenAICompatibleProvider(JsonModeProvider):
         user_prompt: str,
         native_json_mode: bool,
     ) -> str:
+        response_format = {"type": "json_object"} if native_json_mode else None
         return self.generate_text(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
+            response_format=response_format,
         )
 
     def _extract_text(self, response: Any) -> str | None:

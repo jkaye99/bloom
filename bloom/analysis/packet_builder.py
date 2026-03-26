@@ -426,8 +426,8 @@ def build_review_packet(
             )
         )
 
-    changed_paths = [impact.path for impact in impacts]
-    neighbor_relations = collect_neighbor_candidates(changed_paths, impacts)
+    impact_paths = [impact.path for impact in impacts]
+    neighbor_relations = collect_neighbor_candidates(impact_paths, impacts)
 
     neighbors: list[NeighborContext] = []
     scored_neighbors = []

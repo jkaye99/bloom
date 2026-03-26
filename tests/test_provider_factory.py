@@ -265,6 +265,7 @@ def test_create_provider_from_config_dispatches_openai_compatible(
             model="gpt-4.1-mini",
             api_key="openai-key",
             base_url="https://example.invalid/v1",
+            json_mode=NativeJsonMode(),
         )
     )
 
@@ -272,7 +273,7 @@ def test_create_provider_from_config_dispatches_openai_compatible(
     assert provider.model_name == "gpt-4.1-mini"
     assert provider.api_key == "openai-key"
     assert provider.base_url == "https://example.invalid/v1"
-    assert provider.json_mode == PromptOnlyJsonMode()
+    assert provider.json_mode == NativeJsonMode()
 
 
 def test_create_provider_raises_for_unknown_provider() -> None:
@@ -363,3 +364,4 @@ def test_create_provider_raises_config_error_when_openai_sdk_missing(
         create_provider(provider="openai", model="gpt-4.1", settings=make_settings())
 
     assert "OpenAI-compatible support requires" in str(exc_info.value)
+

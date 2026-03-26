@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from bloom.providers.config import NativeJsonMode
 from bloom.providers.errors import (
     ProviderConfigError,
     ProviderRateLimitError,
@@ -54,11 +55,13 @@ class FakeCompletionsAPI:
         *,
         model: str,
         messages: list[dict[str, str]],
+        response_format: dict[str, str] | None = None,
     ) -> object:
         self.calls.append(
             {
                 "model": model,
                 "messages": messages,
+                "response_format": response_format,
             }
         )
         response = self._responses.pop(0)
@@ -440,3 +443,24 @@ def test_generate_text_maps_unexpected_exception(monkeypatch: pytest.MonkeyPatch
         )
 
     assert str(exc_info.value) == "Provider request failed: weird failure"
+
+
+
+def test_generate_json_uses_native_response_format_when_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = make_provider(
+        monkeypatch,
+        responses=[FakeResponseObject('{"summary": "ok"}')],
+    )
+    provider.json_mode = NativeJsonMode()
+
+    result = provider.generate_json(
+        system_prompt="SYSTEM",
+        user_prompt="USER",
+    )
+
+    assert result == {"summary": "ok"}
+    calls = provider.client.chat.completions.calls
+    assert calls[0]["response_format"] == {"type": "json_object"}
+

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable
 
 from pydantic import ValidationError
 
@@ -17,34 +17,6 @@ from .config import (
 from .errors import ProviderConfigError
 
 
-_PROVIDER_SPECS: tuple[
-    tuple[type[ProviderConfig], str, str, str, tuple[str, ...]],
-    ...,
-] = (
-    (
-        GeminiProviderConfig,
-        ".gemini",
-        "GeminiProvider",
-        "Gemini support requires the Google GenAI package to be installed.",
-        ("model", "api_key", "json_mode"),
-    ),
-    (
-        OllamaProviderConfig,
-        ".ollama",
-        "OllamaProvider",
-        "Ollama support requires the ollama package to be installed.",
-        ("model", "base_url", "json_mode"),
-    ),
-    (
-        OpenAICompatibleProviderConfig,
-        ".openai_compatible",
-        "OpenAICompatibleProvider",
-        "OpenAI-compatible support requires the openai package to be installed.",
-        ("model", "api_key", "base_url", "json_mode"),
-    ),
-)
-
-
 def _load_provider_class(module_path: str, class_name: str, error_message: str):
     try:
         module = __import__(f"{__package__}{module_path}", fromlist=[class_name])
@@ -53,15 +25,62 @@ def _load_provider_class(module_path: str, class_name: str, error_message: str):
     return getattr(module, class_name)
 
 
-def _provider_kwargs(config: ProviderConfig, names: tuple[str, ...]) -> dict[str, Any]:
-    return {name: getattr(config, name) for name in names}
+def _create_gemini_provider(config: GeminiProviderConfig) -> ReviewerProvider:
+    provider_class = _load_provider_class(
+        ".gemini",
+        "GeminiProvider",
+        "Gemini support requires the Google GenAI package to be installed.",
+    )
+    return provider_class(
+        model=config.model,
+        api_key=config.api_key,
+        json_mode=config.json_mode,
+    )
+
+
+def _create_ollama_provider(config: OllamaProviderConfig) -> ReviewerProvider:
+    provider_class = _load_provider_class(
+        ".ollama",
+        "OllamaProvider",
+        "Ollama support requires the ollama package to be installed.",
+    )
+    return provider_class(
+        model=config.model,
+        base_url=config.base_url,
+        json_mode=config.json_mode,
+    )
+
+
+def _create_openai_compatible_provider(
+    config: OpenAICompatibleProviderConfig,
+) -> ReviewerProvider:
+    provider_class = _load_provider_class(
+        ".openai_compatible",
+        "OpenAICompatibleProvider",
+        "OpenAI-compatible support requires the openai package to be installed.",
+    )
+    return provider_class(
+        model=config.model,
+        api_key=config.api_key,
+        base_url=config.base_url,
+        json_mode=config.json_mode,
+    )
+
+
+_PROVIDER_BUILDERS: tuple[
+    tuple[type[ProviderConfig], Callable[[ProviderConfig], ReviewerProvider]],
+    ...,
+] = (
+    (GeminiProviderConfig, _create_gemini_provider),
+    (OllamaProviderConfig, _create_ollama_provider),
+    (OpenAICompatibleProviderConfig, _create_openai_compatible_provider),
+)
 
 
 def create_provider_from_config(config: ProviderConfig) -> ReviewerProvider:
-    for config_type, module_path, class_name, error_message, arg_names in _PROVIDER_SPECS:
+    for config_type, builder in _PROVIDER_BUILDERS:
         if isinstance(config, config_type):
-            provider_class = _load_provider_class(module_path, class_name, error_message)
-            return provider_class(**_provider_kwargs(config, arg_names))
+            return builder(config)
 
     raise ProviderConfigError(f"Unsupported provider config: {config}")
 
