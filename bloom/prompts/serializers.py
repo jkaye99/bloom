@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from bloom.models import ChangedFile, FileImpact, NeighborContext, SemanticChange
+from bloom.models import ChangedFile, FileImpact, NeighborContext, PacketProfile, SemanticChange
 
 
 def serialize_semantic_change(change: SemanticChange) -> dict:
@@ -32,22 +32,74 @@ def build_changed_file_lookup(
     }
 
 
+def _limited_behavior_reasons(
+    impact: FileImpact,
+    profile: PacketProfile,
+) -> list[str]:
+    if profile == "lean":
+        return impact.behavior_reasons[:1]
+    return impact.behavior_reasons
+
+
+def _limited_related_changed_tests(
+    impact: FileImpact,
+    profile: PacketProfile,
+) -> list[str]:
+    if profile == "lean":
+        return impact.related_changed_tests[:2]
+    return impact.related_changed_tests
+
+
+def _relationship_payload(
+    impact: FileImpact,
+    profile: PacketProfile,
+) -> dict:
+    if profile == "lean":
+        return {
+            "dependencies_count": len(impact.dependencies),
+            "dependents_count": len(impact.dependents),
+        }
+
+    return {
+        "dependencies": impact.dependencies,
+        "dependents": impact.dependents,
+    }
+
+
+def _cluster_payload(
+    impact: FileImpact,
+    profile: PacketProfile,
+) -> dict:
+    payload = {"cluster_id": impact.cluster_id}
+
+    if profile != "lean":
+        payload["component_members"] = impact.component_members or impact.cluster_members
+
+    if profile == "deep":
+        payload["cluster_members"] = impact.cluster_members
+
+    return payload
+
+
 def serialize_file_impact(
     impact: FileImpact,
     *,
     patch: str | None = None,
+    profile: PacketProfile = "standard",
 ) -> dict:
-    return {
+    payload = {
         "path": impact.path,
         "change_origin": impact.change_origin,
-        "dependencies": impact.dependencies,
-        "dependents": impact.dependents,
         "skeleton": impact.skeleton,
         "compact_skeleton": impact.compact_skeleton,
         "analysis_mode": impact.analysis_mode,
+        "file_role": impact.file_role,
+        "change_kind": impact.change_kind,
+        "is_behavioral": impact.is_behavioral,
+        "behavior_reasons": _limited_behavior_reasons(impact, profile),
+        "related_changed_tests": _limited_related_changed_tests(impact, profile),
         "component_score": impact.component_score,
         "component_size": impact.component_size,
-        "component_members": impact.component_members,
         "risk_flags": impact.risk_flags,
         "risk_score": impact.risk_score,
         "risk_reasoning": impact.risk_reasoning,
@@ -60,13 +112,25 @@ def serialize_file_impact(
         "notes": impact.notes,
         "patch": patch,
     }
+    payload.update(_relationship_payload(impact, profile))
+    payload.update(_cluster_payload(impact, profile))
+    return payload
 
 
-def serialize_scribe_priority_impact(impact: FileImpact) -> dict:
-    return {
+def serialize_scribe_priority_impact(
+    impact: FileImpact,
+    *,
+    profile: PacketProfile = "standard",
+) -> dict:
+    payload = {
         "path": impact.path,
         "change_origin": impact.change_origin,
         "analysis_mode": impact.analysis_mode,
+        "file_role": impact.file_role,
+        "change_kind": impact.change_kind,
+        "is_behavioral": impact.is_behavioral,
+        "behavior_reasons": _limited_behavior_reasons(impact, profile),
+        "related_changed_tests": _limited_related_changed_tests(impact, profile),
         "risk_score": impact.risk_score,
         "risk_reasoning": impact.risk_reasoning,
         "review_focus_score": impact.review_focus_score,
@@ -77,6 +141,9 @@ def serialize_scribe_priority_impact(impact: FileImpact) -> dict:
         ],
         "notes": impact.notes,
     }
+    payload.update(_cluster_payload(impact, profile))
+    payload.update(_relationship_payload(impact, profile))
+    return payload
 
 
 def serialize_changed_file_overview(changed_file: ChangedFile) -> dict:

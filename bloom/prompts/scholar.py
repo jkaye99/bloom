@@ -27,12 +27,14 @@ def build_scholar_prompt(
             serialize_file_impact(
                 impact,
                 patch=changed_file.patch if changed_file is not None else None,
+                profile=packet.packet_profile,
             )
         )
 
     payload = {
         "summary": packet.summary,
         "review_mode": packet.review_mode,
+        "packet_profile": packet.packet_profile,
         "architectural_memory": packet.architectural_memory,
         "priority_files": serialize_priority_files(priority_entries),
         "impacts": impacts_payload,

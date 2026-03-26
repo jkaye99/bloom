@@ -4,7 +4,16 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
-from bloom.models import ChangedFile, FileImpact, NeighborContext, ReviewPacket, SemanticChange
+from bloom.models import (
+    ChangedFile,
+    FileImpact,
+    FileRole,
+    LargeRefactorTriage,
+    NeighborContext,
+    PacketProfile,
+    ReviewPacket,
+    SemanticChange,
+)
 
 from . import lorekeeper_adapter
 from .graph_context import (
@@ -15,6 +24,7 @@ from .graph_context import (
     list_project_files,
     score_neighbor,
 )
+from .review_facts import ChangedTestContext, derive_file_role, derive_review_facts
 from .scoring import (
     is_annotation_only_change,
     review_focus_score,
@@ -26,6 +36,76 @@ from .skeletons import (
     render_skeleton_prompt,
     status_notes_for_skeleton,
 )
+
+
+_LARGE_REFACTOR_REPRESENTATIVE_ROLES: tuple[FileRole, ...] = (
+    "core_contract",
+    "runtime_orchestration",
+    "provider_behavior",
+    "settings_configuration",
+    "persistence",
+    "analysis_boundary",
+    "test_support",
+)
+
+
+def _dedupe_keep_order(values: list[FileRole]) -> list[FileRole]:
+    seen: set[FileRole] = set()
+    result: list[FileRole] = []
+    for value in values:
+        if value in seen:
+            continue
+        seen.add(value)
+        result.append(value)
+    return result
+
+
+def _build_large_refactor_triage(impacts: list[FileImpact]) -> tuple[str, LargeRefactorTriage]:
+    changed_file_count = len(impacts)
+    role_buckets_touched = _dedupe_keep_order([impact.file_role for impact in impacts])
+    distinct_role_count = len(role_buckets_touched)
+    distinct_cluster_count = len({impact.cluster_id for impact in impacts if impact.cluster_id})
+    behavioral_file_count = sum(1 for impact in impacts if impact.is_behavioral)
+
+    reasons: list[str] = []
+    if changed_file_count >= 8:
+        reasons.append(f"{changed_file_count} changed file entries exceed the broad-refactor threshold.")
+    if distinct_role_count >= 4:
+        reasons.append(f"{distinct_role_count} review role buckets are touched.")
+    if distinct_cluster_count >= 3:
+        reasons.append(f"{distinct_cluster_count} logical change clusters are present.")
+    if behavioral_file_count >= 3:
+        reasons.append(f"{behavioral_file_count} changed files are classified as behavior-bearing.")
+
+    enabled = (
+        changed_file_count >= 8
+        and sum(
+            [
+                1 if distinct_role_count >= 4 else 0,
+                1 if distinct_cluster_count >= 3 else 0,
+                1 if behavioral_file_count >= 3 else 0,
+            ]
+        ) >= 2
+    )
+
+    representative_roles = [
+        role
+        for role in _LARGE_REFACTOR_REPRESENTATIVE_ROLES
+        if role in set(role_buckets_touched)
+    ]
+
+    triage = LargeRefactorTriage(
+        enabled=enabled,
+        changed_file_count=changed_file_count,
+        distinct_role_count=distinct_role_count,
+        distinct_cluster_count=distinct_cluster_count,
+        behavioral_file_count=behavioral_file_count,
+        role_buckets_touched=role_buckets_touched,
+        representative_roles=representative_roles,
+        reasons=reasons if enabled else [],
+    )
+
+    return ("large_refactor" if enabled else "standard", triage)
 
 
 def _all_changes_annotation_only(changes: list[SemanticChange]) -> bool:
@@ -169,6 +249,7 @@ def build_review_packet(
     changed_files: list[ChangedFile],
     *,
     review_mode: str,
+    packet_profile: PacketProfile = "standard",
     architectural_memory: dict,
     analysis_config: Any | None = None,
 ) -> ReviewPacket:
@@ -184,7 +265,7 @@ def build_review_packet(
     changed_rendered = _gather_rendered_context(repo_root, changed_paths)
 
     changed_paths_set = set(changed_paths)
-    impacts: list[FileImpact] = []
+    raw_contexts: list[dict[str, Any]] = []
 
     for cf in changed_files:
         path = cf.path
@@ -207,7 +288,7 @@ def build_review_packet(
         comp = comps.get(path)
         comp_score = comp.score if comp else None
         comp_size = comp.size if comp else None
-        members = list(comp.members) if comp else []
+        members = list(comp.members) if comp else [path]
 
         risk_score, risk_reasoning, risk_flags = risk_score_and_reasoning(
             path,
@@ -261,25 +342,87 @@ def build_review_packet(
                 "[counter-evidence] All structural changes are type annotation additions only — no behavioral change."
             )
 
+        raw_contexts.append(
+            {
+                "changed_file": cf,
+                "path": path,
+                "dependencies": deps,
+                "dependents": dependents,
+                "skeleton": skeleton,
+                "compact_skeleton": compact,
+                "analysis_mode": analysis_mode,
+                "component_score": comp_score,
+                "component_size": comp_size,
+                "component_members": members,
+                "file_role": derive_file_role(path),
+                "risk_flags": risk_flags,
+                "risk_score": risk_score,
+                "risk_reasoning": risk_reasoning,
+                "semantic_changes": changes,
+                "review_focus_score": focus_score,
+                "review_focus_reasons": focus_reasons,
+                "notes": notes,
+            }
+        )
+
+    changed_test_contexts: dict[str, ChangedTestContext] = {
+        context["path"]: ChangedTestContext(
+            path=context["path"],
+            dependencies=tuple(context["dependencies"]),
+            dependents=tuple(context["dependents"]),
+        )
+        for context in raw_contexts
+        if context["file_role"] == "test_support"
+    }
+
+    impacts: list[FileImpact] = []
+    for context in raw_contexts:
+        changed_file = context["changed_file"]
+        notes = list(context["notes"])
+
+        facts = derive_review_facts(
+            path=context["path"],
+            status=changed_file.status,
+            semantic_changes=context["semantic_changes"],
+            dependencies=context["dependencies"],
+            dependents=context["dependents"],
+            cluster_members=context["component_members"],
+            changed_test_contexts=changed_test_contexts,
+        )
+
+        if facts.related_changed_tests:
+            notes.append(
+                "[context] Related changed tests: "
+                + ", ".join(facts.related_changed_tests)
+                + "."
+            )
+
         impacts.append(
             FileImpact(
-                path=path,
-                change_origin=cf.change_origin,
-                dependencies=deps,
-                dependents=dependents,
-                skeleton=skeleton,
-                compact_skeleton=compact,
-                analysis_mode=analysis_mode,
-                component_score=comp_score,
-                component_size=comp_size,
-                component_members=members,
-                risk_flags=risk_flags,
-                risk_score=risk_score,
-                risk_reasoning=risk_reasoning,
-                semantic_changes=changes,
-                review_focus_score=focus_score,
-                review_focus_reasons=focus_reasons,
-                notes=notes,
+                path=context["path"],
+                change_origin=changed_file.change_origin,
+                dependencies=context["dependencies"],
+                dependents=context["dependents"],
+                skeleton=context["skeleton"],
+                compact_skeleton=context["compact_skeleton"],
+                analysis_mode=context["analysis_mode"],
+                file_role=facts.file_role,
+                change_kind=facts.change_kind,
+                is_behavioral=facts.is_behavioral,
+                behavior_reasons=facts.behavior_reasons,
+                related_changed_tests=facts.related_changed_tests,
+                cluster_id=facts.cluster_id,
+                cluster_members=facts.cluster_members,
+                component_score=context["component_score"],
+                component_size=context["component_size"],
+                component_members=context["component_members"],
+                risk_flags=context["risk_flags"],
+                risk_score=context["risk_score"],
+                risk_reasoning=context["risk_reasoning"],
+                semantic_changes=context["semantic_changes"],
+                review_focus_score=context["review_focus_score"],
+                review_focus_reasons=context["review_focus_reasons"],
+                notes=_dedupe_notes(notes),
             )
         )
 
@@ -356,6 +499,7 @@ def build_review_packet(
         origin_counts[cf.change_origin] = origin_counts.get(cf.change_origin, 0) + 1
 
     analysis_mode_counts = Counter(impact.analysis_mode for impact in impacts)
+    role_counts = Counter(impact.file_role for impact in impacts)
 
     origin_summary = ", ".join(
         f"{origin}={count}" for origin, count in sorted(origin_counts.items())
@@ -366,6 +510,11 @@ def build_review_packet(
         for mode in ("skeleton", "raw_fallback", "unavailable")
     )
 
+    role_summary = ", ".join(
+        f"{role}={count}"
+        for role, count in sorted(role_counts.items())
+    ) or "none"
+
     files_with_semantic_changes = sum(1 for impact in impacts if impact.semantic_changes)
     files_with_decorator_changes = sum(
         1
@@ -375,14 +524,34 @@ def build_review_packet(
             for change in impact.semantic_changes
         )
     )
+    behavioral_impacts = sum(1 for impact in impacts if impact.is_behavioral)
+    files_with_related_changed_tests = sum(
+        1 for impact in impacts if impact.related_changed_tests
+    )
     files_with_notes = sum(1 for impact in impacts if impact.notes)
 
+    triage_mode, large_refactor = _build_large_refactor_triage(impacts)
+    if large_refactor.enabled:
+        triage_summary = (
+            "Large-refactor triage is active: "
+            + "; ".join(large_refactor.reasons)
+            + ". Representative roles: "
+            + ", ".join(large_refactor.representative_roles)
+            + ". "
+        )
+    else:
+        triage_summary = "Large-refactor triage is not active. "
+
     summary = (
-        f"{len(impacts)} changed file entries analyzed in mode '{review_mode}'. "
+        f"{len(impacts)} changed file entries analyzed in mode '{review_mode}' with packet profile '{packet_profile}'. "
         f"Origins: {origin_summary}. "
         f"Changed-file analysis modes: {analysis_mode_summary}. "
-        f"{files_with_semantic_changes} files with semantic changes, "
+        f"Roles touched: {role_summary}. "
+        + triage_summary
+        + f"{files_with_semantic_changes} files with semantic changes, "
         f"{files_with_decorator_changes} with decorator changes, "
+        f"{behavioral_impacts} classified as behavior-bearing, "
+        f"{files_with_related_changed_tests} linked to changed tests, "
         f"{files_with_notes} with analysis notes. "
         f"{len(neighbors)} neighboring files included as compact context. "
         f"Highest-focus entries: {_top_focus_summary(impacts)}. "
@@ -394,6 +563,9 @@ def build_review_packet(
         base_ref=base_ref,
         merge_base=merge_base,
         review_mode=review_mode,
+        packet_profile=packet_profile,
+        triage_mode=triage_mode,
+        large_refactor=large_refactor,
         architectural_memory=architectural_memory,
         changed_files=changed_files,
         impacts=impacts,

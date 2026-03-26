@@ -267,3 +267,77 @@ def test_run_review_pipeline_raises_clear_error_for_invalid_scribe_payload() -> 
     message = str(exc_info.value)
     assert "Scribe response did not match expected schema." in message
     assert "overall_risk" in message
+
+
+
+def test_run_review_pipeline_rewrites_missing_tests_from_packet_evidence() -> None:
+    packet = ReviewPacket(
+        repo_root="/tmp/repo",
+        base_ref="main",
+        merge_base="abc123",
+        review_mode="branch",
+        packet_profile="standard",
+        triage_mode="standard",
+        architectural_memory={"runs": 1},
+        changed_files=[],
+        impacts=[
+            FileImpact(
+                path="bloom/providers/factory.py",
+                change_origin="committed",
+                file_role="provider_behavior",
+                change_kind="behavior_update",
+                is_behavioral=True,
+                behavior_reasons=["Changed file sits on a behavior-bearing runtime boundary."],
+                review_focus_score=8,
+                risk_score=6,
+            ),
+            FileImpact(
+                path="bloom/settings.py",
+                change_origin="committed",
+                file_role="settings_configuration",
+                change_kind="behavior_update",
+                is_behavioral=True,
+                related_changed_tests=["tests/test_settings.py"],
+                behavior_reasons=["Changed file sits on a behavior-bearing runtime boundary."],
+                review_focus_score=7,
+                risk_score=5,
+            ),
+        ],
+        neighbors=[],
+        summary="packet",
+    )
+
+    scout_provider = FakeProvider([
+        {
+            "priority_files": [
+                {
+                    "path": "bloom/providers/factory.py",
+                    "change_origin": "committed",
+                    "reason": "behavior",
+                }
+            ],
+            "summary": "scout",
+        }
+    ])
+    scholar_provider = FakeProvider([{"notes": [], "summary": "scholar"}])
+    scribe_provider = FakeProvider([
+        {
+            "summary": "final",
+            "overall_risk": "medium",
+            "findings": [],
+            "missing_tests": [
+                {"file": "bloom/settings.py", "reason": "maybe missing tests"}
+            ],
+            "architectural_notes": [],
+        }
+    ])
+
+    final_result, _scout_result, _scholar_result = run_review_pipeline(
+        scout_provider=scout_provider,
+        scholar_provider=scholar_provider,
+        scribe_provider=scribe_provider,
+        packet=packet,
+    )
+
+    assert [item.file for item in final_result.missing_tests] == ["bloom/providers/factory.py"]
+    assert "no related changed tests linked" in final_result.missing_tests[0].reason

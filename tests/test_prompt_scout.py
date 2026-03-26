@@ -5,6 +5,7 @@ import json
 from bloom.models import (
     ChangedFile,
     FileImpact,
+    LargeRefactorTriage,
     ReviewPacket,
     SemanticChange,
 )
@@ -33,6 +34,17 @@ def make_packet() -> ReviewPacket:
         base_ref="main",
         merge_base="abc123",
         review_mode="branch",
+        triage_mode="large_refactor",
+        large_refactor=LargeRefactorTriage(
+            enabled=True,
+            changed_file_count=9,
+            distinct_role_count=5,
+            distinct_cluster_count=4,
+            behavioral_file_count=4,
+            role_buckets_touched=["runtime_orchestration", "test_support"],
+            representative_roles=["runtime_orchestration", "test_support"],
+            reasons=["Broad refactor signals detected."],
+        ),
         architectural_memory={"runs": 2, "known_hotspots": []},
         changed_files=[
             ChangedFile(
@@ -171,6 +183,17 @@ def test_build_scout_prompt_payload_includes_top_level_context() -> None:
     assert payload["merge_base"] == "abc123"
     assert payload["review_mode"] == "branch"
     assert payload["summary"] == "Packet summary"
+    assert payload["triage_mode"] == "large_refactor"
+    assert payload["large_refactor"] == {
+        "enabled": True,
+        "changed_file_count": 9,
+        "distinct_role_count": 5,
+        "distinct_cluster_count": 4,
+        "behavioral_file_count": 4,
+        "role_buckets_touched": ["runtime_orchestration", "test_support"],
+        "representative_roles": ["runtime_orchestration", "test_support"],
+        "reasons": ["Broad refactor signals detected."],
+    }
     assert payload["architectural_memory"] == {"runs": 2, "known_hotspots": []}
 
 
@@ -234,3 +257,10 @@ def test_build_scout_prompt_serializes_semantic_changes() -> None:
         "old_value": "def run_review_job(): ...",
         "new_value": "def run_review_job(target): ...",
     }
+
+
+def test_build_scout_prompt_mentions_large_refactor_coverage_rules() -> None:
+    prompt = build_scout_prompt(make_packet())
+
+    assert "If triage_mode is large_refactor" in prompt
+    assert "large_refactor.representative_roles" in prompt

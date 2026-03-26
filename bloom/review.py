@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .findings import refine_review_result
+from .missing_tests import synthesize_missing_tests
 from .models import ReviewPacket, ReviewResult, ScholarResult, ScoutResult
 from .priorities import (
     ordered_priority_entries,
@@ -20,6 +22,37 @@ from .providers.base import ReviewerProvider
 from .providers.json_utils import validate_model_payload
 
 
+def _normalize_scout_payload(scout_raw: object) -> object:
+    if not isinstance(scout_raw, dict):
+        return scout_raw
+
+    normalized: dict[str, object] = {}
+
+    if "priority_files" in scout_raw:
+        priority_files = scout_raw.get("priority_files")
+        if isinstance(priority_files, list):
+            cleaned_items: list[object] = []
+            for item in priority_files:
+                if isinstance(item, dict):
+                    cleaned_items.append(
+                        {
+                            key: item[key]
+                            for key in ("path", "change_origin", "reason")
+                            if key in item
+                        }
+                    )
+                else:
+                    cleaned_items.append(item)
+            normalized["priority_files"] = cleaned_items
+        else:
+            normalized["priority_files"] = priority_files
+
+    if "summary" in scout_raw:
+        normalized["summary"] = scout_raw.get("summary")
+
+    return normalized
+
+
 def run_review_pipeline(
     *,
     scout_provider: ReviewerProvider,
@@ -33,7 +66,7 @@ def run_review_pipeline(
     )
     scout_output = validate_model_payload(
         ScoutOutput,
-        scout_raw,
+        _normalize_scout_payload(scout_raw),
         stage_name="scout",
     )
     scout_result = ScoutResult.model_validate(scout_output.model_dump())
@@ -67,5 +100,14 @@ def run_review_pipeline(
         stage_name="scribe",
     )
     final_result = ReviewResult.model_validate(scribe_output.model_dump())
+    final_result = final_result.model_copy(
+        update={
+            "missing_tests": synthesize_missing_tests(
+                packet,
+                final_result.missing_tests,
+            )
+        }
+    )
+    final_result = refine_review_result(packet, final_result)
 
     return final_result, scout_result, scholar_result

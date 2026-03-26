@@ -31,14 +31,21 @@ def serialize_scout_impact(
     impact: FileImpact,
     *,
     changed_file: ChangedFile | None = None,
+    profile: str = "standard",
 ) -> dict:
-    return {
+    payload = {
         "path": impact.path,
         "change_origin": impact.change_origin,
         "status": changed_file.status if changed_file is not None else None,
         "old_path": changed_file.old_path if changed_file is not None else None,
         "is_test_file": is_probable_test_path(impact.path),
         "analysis_mode": impact.analysis_mode,
+        "file_role": impact.file_role,
+        "change_kind": impact.change_kind,
+        "is_behavioral": impact.is_behavioral,
+        "behavior_reasons": impact.behavior_reasons[:1] if profile == "lean" else impact.behavior_reasons,
+        "related_changed_tests": impact.related_changed_tests[:2] if profile == "lean" else impact.related_changed_tests,
+        "cluster_id": impact.cluster_id,
         "risk_score": impact.risk_score,
         "risk_reasoning": impact.risk_reasoning,
         "review_focus_score": impact.review_focus_score,
@@ -51,10 +58,20 @@ def serialize_scout_impact(
         ],
         "component_score": impact.component_score,
         "component_size": impact.component_size,
-        "dependencies": impact.dependencies,
-        "dependents": impact.dependents,
         "notes": impact.notes,
     }
+
+    if profile == "lean":
+        payload["dependencies_count"] = len(impact.dependencies)
+        payload["dependents_count"] = len(impact.dependents)
+    else:
+        payload["dependencies"] = impact.dependencies
+        payload["dependents"] = impact.dependents
+
+    if profile == "deep":
+        payload["cluster_members"] = impact.cluster_members
+
+    return payload
 
 
 def build_scout_prompt(packet: ReviewPacket) -> str:
@@ -65,6 +82,9 @@ def build_scout_prompt(packet: ReviewPacket) -> str:
         "base_ref": packet.base_ref,
         "merge_base": packet.merge_base,
         "review_mode": packet.review_mode,
+        "packet_profile": packet.packet_profile,
+        "triage_mode": packet.triage_mode,
+        "large_refactor": packet.large_refactor.model_dump(),
         "architectural_memory": packet.architectural_memory,
         "summary": packet.summary,
         "changed_files": [
@@ -75,6 +95,7 @@ def build_scout_prompt(packet: ReviewPacket) -> str:
             serialize_scout_impact(
                 impact,
                 changed_file=changed_file_lookup.get((impact.path, impact.change_origin)),
+                profile=packet.packet_profile,
             )
             for impact in packet.impacts
         ],

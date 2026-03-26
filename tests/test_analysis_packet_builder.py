@@ -10,6 +10,7 @@ from bloom.analysis.packet_builder import (
     _all_changes_annotation_only,
     build_review_packet,
 )
+from bloom.analysis.review_facts import ReviewFacts
 from bloom.models import ChangedFile, SemanticChange
 
 
@@ -299,7 +300,11 @@ def test_build_review_packet_constructs_impacts_neighbors_and_summary(
     assert app_impact.analysis_mode == "skeleton"
     assert app_impact.component_score == 7
     assert app_impact.component_size == 2
-    assert app_impact.component_members == ["bloom/app.py", "bloom/review.py"]
+    assert app_impact.cluster_members == ["bloom/app.py", "bloom/review.py"]
+    assert app_impact.cluster_id == "cluster:bloom/app.py"
+    assert app_impact.file_role == "runtime_orchestration"
+    assert app_impact.change_kind == "behavior_update"
+    assert app_impact.is_behavioral is True
     assert app_impact.risk_flags == ["flag:bloom/app.py"]
     assert app_impact.risk_reasoning == ["risk:bloom/app.py"]
     assert app_impact.review_focus_score == 9
@@ -314,7 +319,11 @@ def test_build_review_packet_constructs_impacts_neighbors_and_summary(
     assert factory_impact.analysis_mode == "raw_fallback"
     assert factory_impact.component_score == 3
     assert factory_impact.component_size == 1
-    assert factory_impact.component_members == ["bloom/providers/factory.py"]
+    assert factory_impact.cluster_members == ["bloom/providers/factory.py"]
+    assert factory_impact.cluster_id == "cluster:bloom/providers/factory.py"
+    assert factory_impact.file_role == "provider_behavior"
+    assert factory_impact.change_kind == "rename_only"
+    assert factory_impact.is_behavioral is False
     assert "[analysis] note:bloom/providers/factory.py" in factory_impact.notes
     assert "[context] Change origin is staged; this may represent local work in progress." in factory_impact.notes
     assert "[context] 1 dependent(s) also updated in this change set: bloom/app.py." in factory_impact.notes
@@ -344,7 +353,7 @@ def test_build_review_packet_constructs_impacts_neighbors_and_summary(
     assert packet.neighbors[2].analysis_mode == "unavailable"
     assert packet.neighbors[3].analysis_mode == "raw_fallback"
 
-    assert "2 changed file entries analyzed in mode 'all'." in packet.summary
+    assert "2 changed file entries analyzed in mode 'all' with packet profile 'standard'." in packet.summary
     assert "Origins: committed=1, staged=1." in packet.summary
     assert "Changed-file analysis modes: skeleton=1, raw_fallback=1, unavailable=0." in packet.summary
     assert "2 files with semantic changes" in packet.summary
@@ -506,16 +515,22 @@ def test_build_review_packet_handles_no_changed_files_summary_fields_via_empty_n
     assert packet.impacts == []
     assert packet.neighbors == []
     assert packet.summary == (
-        "0 changed file entries analyzed in mode 'staged'. "
+        "0 changed file entries analyzed in mode 'staged' with packet profile 'standard'. "
         "Origins: none. "
         "Changed-file analysis modes: skeleton=0, raw_fallback=0, unavailable=0. "
+        "Roles touched: none. "
+        "Large-refactor triage is not active. "
         "0 files with semantic changes, "
         "0 with decorator changes, "
+        "0 classified as behavior-bearing, "
+        "0 linked to changed tests, "
         "0 with analysis notes. "
         "0 neighboring files included as compact context. "
         "Highest-focus entries: none. "
         "Highest-risk entries: none."
     )
+    assert packet.triage_mode == "standard"
+    assert packet.large_refactor.enabled is False
 
 
 def test_build_review_packet_notes_co_updated_dependents_and_dependencies(
@@ -784,3 +799,112 @@ def test_build_review_packet_does_not_add_annotation_only_note_for_real_changes(
     notes = packet.impacts[0].notes
     assert packet.impacts[0].analysis_mode == "skeleton"
     assert not any("annotation" in n.lower() for n in notes)
+
+
+def test_build_review_packet_enables_large_refactor_triage_when_breadth_signals_fire(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.analysis.packet_builder as packet_builder_module
+
+    changed_files = [
+        make_changed(path="bloom/models.py"),
+        make_changed(path="bloom/app.py"),
+        make_changed(path="bloom/providers/openai_compatible.py"),
+        make_changed(path="bloom/settings.py"),
+        make_changed(path="bloom/memory.py"),
+        make_changed(path="bloom/analysis/packet_builder.py"),
+        make_changed(path="tests/test_app.py"),
+        make_changed(path="bloom/cli.py"),
+    ]
+
+    monkeypatch.setattr(
+        packet_builder_module,
+        "list_project_files",
+        lambda repo_root, analysis_config=None: [],
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "build_dependency_graph",
+        lambda repo_root, files, analysis_config=None: FakeGraph(),
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "_gather_rendered_context",
+        lambda repo_root, paths: {path: (None, None, [], "unavailable") for path in paths},
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "semantic_changes",
+        lambda repo_root, merge_base, changed_file: [],
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "review_focus_score",
+        lambda path, changes, deps, dependents, comp_score, comp_size, patch: (6, ["broad change"]),
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "risk_score_and_reasoning",
+        lambda path, deps, dependents, comp_score, comp_size: (4, ["risk"], ["flag"]),
+    )
+
+    def fake_review_facts(*, path, status, semantic_changes, dependencies, dependents, cluster_members, changed_test_contexts):
+        role_map = {
+            "bloom/models.py": "core_contract",
+            "bloom/app.py": "runtime_orchestration",
+            "bloom/providers/openai_compatible.py": "provider_behavior",
+            "bloom/settings.py": "settings_configuration",
+            "bloom/memory.py": "persistence",
+            "bloom/analysis/packet_builder.py": "analysis_boundary",
+            "tests/test_app.py": "test_support",
+            "bloom/cli.py": "runtime_orchestration",
+        }
+        behavioral = path != "tests/test_app.py"
+        cluster_map = {
+            "bloom/models.py": "cluster:contracts",
+            "bloom/app.py": "cluster:runtime",
+            "bloom/providers/openai_compatible.py": "cluster:provider",
+            "bloom/settings.py": "cluster:settings",
+            "bloom/memory.py": "cluster:persistence",
+            "bloom/analysis/packet_builder.py": "cluster:analysis",
+            "tests/test_app.py": "cluster:tests",
+            "bloom/cli.py": "cluster:runtime",
+        }
+        return ReviewFacts(
+            file_role=role_map[path],
+            change_kind="behavior_update" if behavioral else "test_update",
+            is_behavioral=behavioral,
+            behavior_reasons=["behavior"] if behavioral else ["test"],
+            related_changed_tests=["tests/test_app.py"] if path != "tests/test_app.py" else [],
+            cluster_id=cluster_map[path],
+            cluster_members=[path],
+        )
+
+    monkeypatch.setattr(packet_builder_module, "derive_review_facts", fake_review_facts)
+
+    packet = build_review_packet(
+        repo_root=tmp_path,
+        base_ref="main",
+        merge_base="abc123",
+        changed_files=changed_files,
+        review_mode="branch",
+        architectural_memory={},
+    )
+
+    assert packet.triage_mode == "large_refactor"
+    assert packet.large_refactor.enabled is True
+    assert packet.large_refactor.changed_file_count == 8
+    assert packet.large_refactor.distinct_role_count >= 6
+    assert packet.large_refactor.distinct_cluster_count >= 6
+    assert packet.large_refactor.behavioral_file_count == 7
+    assert packet.large_refactor.representative_roles == [
+        "core_contract",
+        "runtime_orchestration",
+        "provider_behavior",
+        "settings_configuration",
+        "persistence",
+        "analysis_boundary",
+        "test_support",
+    ]
+    assert "Large-refactor triage is active:" in packet.summary

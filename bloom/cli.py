@@ -92,6 +92,15 @@ def main(argv: list[str] | None = None) -> None:
         help="Path to write scout/scholar intermediate outputs",
     )
     parser.add_argument(
+        "--packet-profile",
+        choices=["lean", "standard", "deep"],
+        default=settings.packet_profile,
+        help=(
+            "Packet serialization density for review prompts. "
+            f"Default: {settings.packet_profile}"
+        ),
+    )
+    parser.add_argument(
         "--include-lockfiles",
         "--include_lockfiles",
         dest="include_lockfiles",
@@ -128,6 +137,7 @@ def main(argv: list[str] | None = None) -> None:
             llms=llms,
             include_lockfiles=args.include_lockfiles,
             repo_aware_analysis_config=args.repo_aware_analysis_config,
+            packet_profile=args.packet_profile,
             settings=settings,
         )
     except ProviderError as exc:
