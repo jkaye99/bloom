@@ -3,7 +3,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .models import FileImpact, MissingTest, ReviewPacket, SemanticChange
-from .utils import group_impacts_by_path, impact_sort_key
+from .roles import (
+    ANALYSIS_BOUNDARY,
+    CORE_CONTRACT,
+    GENERAL_SOURCE,
+    PACKAGE_BOUNDARY,
+    PROMPT_CONTRACT,
+    PERSISTENCE,
+    PROVIDER_BEHAVIOR,
+    RUNTIME_ORCHESTRATION,
+    TEST_SUPPORT,
+    SETTINGS_CONFIGURATION,
+)
+from .utils import group_impacts_by_entry, impact_sort_key, make_entry_key, missing_test_entry_key
 
 MAX_MISSING_TESTS = 5
 _TEST_WORTHY_CHANGE_KINDS = {
@@ -13,19 +25,20 @@ _TEST_WORTHY_CHANGE_KINDS = {
     "file_deletion",
 }
 _TEST_WORTHY_FILE_ROLES = {
-    "runtime_orchestration",
-    "provider_behavior",
-    "persistence",
-    "settings_configuration",
-    "analysis_boundary",
-    "general_source",
-    "package_boundary",
+    RUNTIME_ORCHESTRATION,
+    PROVIDER_BEHAVIOR,
+    PERSISTENCE,
+    SETTINGS_CONFIGURATION,
+    ANALYSIS_BOUNDARY,
+    GENERAL_SOURCE,
+    PACKAGE_BOUNDARY,
 }
 
 
 @dataclass(frozen=True, slots=True)
 class MissingTestCandidate:
     path: str
+    change_origin: str
     impact: FileImpact
     reason: str
 
@@ -136,7 +149,7 @@ def _is_optional_parameter_expansion(change: SemanticChange) -> bool:
 
 
 def _is_optional_runtime_plumbing_change(impact: FileImpact) -> bool:
-    if impact.file_role != "runtime_orchestration":
+    if impact.file_role != RUNTIME_ORCHESTRATION:
         return False
     if not impact.semantic_changes:
         return False
@@ -149,17 +162,17 @@ def _is_optional_runtime_plumbing_change(impact: FileImpact) -> bool:
 
 
 def _impact_deserves_test_evidence(impact: FileImpact) -> bool:
-    if impact.file_role == "test_support":
+    if impact.file_role == TEST_SUPPORT:
         return False
     if not impact.is_behavioral:
         return False
     if impact.change_kind not in _TEST_WORTHY_CHANGE_KINDS:
         return False
-    if impact.file_role == "core_contract" and impact.change_kind == "compatibility_removal":
+    if impact.file_role == CORE_CONTRACT and impact.change_kind == "compatibility_removal":
         return False
-    if impact.file_role in {"prompt_contract", "test_support"}:
+    if impact.file_role in {PROMPT_CONTRACT, TEST_SUPPORT}:
         return False
-    if impact.file_role not in _TEST_WORTHY_FILE_ROLES and impact.file_role != "core_contract":
+    if impact.file_role not in _TEST_WORTHY_FILE_ROLES and impact.file_role != CORE_CONTRACT:
         return False
     if _is_optional_runtime_plumbing_change(impact):
         return False
@@ -177,7 +190,7 @@ def _build_reason(impact: FileImpact) -> str:
     return reason
 
 
-def _candidate_for_path(path: str, impacts: list[FileImpact]) -> MissingTestCandidate | None:
+def _candidate_for_entry(path: str, change_origin: str, impacts: list[FileImpact]) -> MissingTestCandidate | None:
     if _has_related_changed_tests(impacts):
         return None
 
@@ -188,6 +201,7 @@ def _candidate_for_path(path: str, impacts: list[FileImpact]) -> MissingTestCand
     strongest = sorted(qualifying, key=impact_sort_key)[0]
     return MissingTestCandidate(
         path=path,
+        change_origin=change_origin,
         impact=strongest,
         reason=_build_reason(strongest),
     )
@@ -197,34 +211,36 @@ def synthesize_missing_tests(
     packet: ReviewPacket,
     proposed_missing_tests: list[MissingTest],
 ) -> list[MissingTest]:
-    candidates_by_path = {
-        path: candidate
-        for path, impacts in group_impacts_by_path(packet.impacts).items()
-        if (candidate := _candidate_for_path(path, impacts)) is not None
+    candidates_by_entry = {
+        entry_key: candidate
+        for entry_key, impacts in group_impacts_by_entry(packet.impacts).items()
+        if (candidate := _candidate_for_entry(entry_key[0], entry_key[1], impacts)) is not None
     }
 
     ordered_candidates = sorted(
-        candidates_by_path.values(),
+        candidates_by_entry.values(),
         key=lambda candidate: impact_sort_key(candidate.impact),
     )
 
     selected: list[MissingTest] = []
-    seen_paths: set[str] = set()
+    seen_entries: set[tuple[str, str]] = set()
 
     for proposed in proposed_missing_tests:
-        candidate = candidates_by_path.get(proposed.file)
-        if candidate is None or proposed.file in seen_paths:
+        entry_key = missing_test_entry_key(proposed)
+        candidate = candidates_by_entry.get(entry_key)
+        if candidate is None or entry_key in seen_entries:
             continue
-        selected.append(MissingTest(file=proposed.file, reason=candidate.reason))
-        seen_paths.add(proposed.file)
+        selected.append(MissingTest(file=proposed.file, change_origin=proposed.change_origin, reason=candidate.reason))
+        seen_entries.add(entry_key)
         if len(selected) >= MAX_MISSING_TESTS:
             return selected
 
     for candidate in ordered_candidates:
-        if candidate.path in seen_paths:
+        entry_key = make_entry_key(candidate.path, candidate.change_origin)
+        if entry_key in seen_entries:
             continue
-        selected.append(MissingTest(file=candidate.path, reason=candidate.reason))
-        seen_paths.add(candidate.path)
+        selected.append(MissingTest(file=candidate.path, change_origin=candidate.change_origin, reason=candidate.reason))
+        seen_entries.add(entry_key)
         if len(selected) >= MAX_MISSING_TESTS:
             break
 

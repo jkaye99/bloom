@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import ConfigDict
 
-from bloom.models import MissingTest, ReviewFinding, ReviewResult, RiskLevel
+from bloom.models import ChangeOrigin, MissingTest, ReviewFinding, ReviewResult, RiskLevel
 from .shared import join_rules, json_only_rules
 
 
@@ -23,7 +23,7 @@ Core standards:
 - Every finding must include specific evidence.
 - Prefer fewer, higher-value findings over many weak ones.
 - Merge overlapping observations into stronger findings.
-- Be sensitive to change_origin:
+- Be sensitive to change_origin and preserve it in findings and missing_tests:
   - committed: strongest confidence
   - staged: medium confidence
   - unstaged: treat as likely work in progress and use a softer tone when appropriate
@@ -55,10 +55,12 @@ Confidence guidance:
 
 
 class ScribeFindingOutput(ReviewFinding):
+    change_origin: ChangeOrigin
     model_config = ConfigDict(extra="ignore", frozen=True, strict=True, json_schema_extra={"additionalProperties": False})
 
 
 class MissingTestOutput(MissingTest):
+    change_origin: ChangeOrigin
     model_config = ConfigDict(extra="ignore", frozen=True, strict=True, json_schema_extra={"additionalProperties": False})
 
 
@@ -85,6 +87,7 @@ def scribe_rules() -> str:
             "Every finding must cite concrete packet evidence, not only architectural importance or scores.",
             "Low-severity findings are allowed when they are grounded in specific evidence and clearly framed as cautions or things to verify.",
             "Do not invent downstream callers, unknown integrations, unsupported failure paths, or hidden consumers.",
+            "Each finding and missing_tests entry must include both file and change_origin. Treat the same path with different change_origin values as different review targets.",
             "Do not emit an api_contract or breaking-change finding without a specific mismatch, broken caller, missing required evidence, or concrete inconsistency shown in the packet.",
             "Do not emit a finding for synchronized in-repo refactors or internal implementation changes unless the packet shows a concrete regression, dropped required data, missing required evidence, or another specific review-worthy risk.",
             "Do not emit a finding for private or underscore-prefixed helper changes unless the packet shows a specific broken caller, exported API dependency, failing test, or another concrete review-worthy risk.",

@@ -19,10 +19,12 @@ from bloom.models import (
 from bloom.outputs import write_outputs
 
 
-def make_run() -> SimpleNamespace:
+def make_run(*, repo_root: Path | None = None) -> SimpleNamespace:
+    resolved_repo_root = repo_root or Path("/tmp/repo-root")
     return SimpleNamespace(
+        repo_root=resolved_repo_root,
         packet=ReviewPacket(
-            repo_root=".",
+            repo_root=str(resolved_repo_root),
             base_ref="main",
             merge_base="abc123",
             review_mode="branch",
@@ -150,3 +152,27 @@ def test_write_outputs_writes_model_backed_artifacts(tmp_path: Path) -> None:
     assert "# PR Review" in markdown
     assert "**Overall risk:** medium" in markdown
     assert "Issue" in markdown
+
+
+def test_write_outputs_resolves_relative_paths_from_repo_root(tmp_path: Path, monkeypatch) -> None:
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+    run = make_run(repo_root=repo_root)
+
+    cwd = tmp_path / "elsewhere"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+
+    write_outputs(
+        run,
+        json_out="artifacts/review.json",
+        md_out="artifacts/review.md",
+        packet_out="artifacts/review_packet.json",
+        debug_llm_out="artifacts/review_llm_debug.json",
+    )
+
+    assert (repo_root / "artifacts" / "review.json").exists()
+    assert (repo_root / "artifacts" / "review.md").exists()
+    assert (repo_root / "artifacts" / "review_packet.json").exists()
+    assert (repo_root / "artifacts" / "review_llm_debug.json").exists()
+    assert not (cwd / "artifacts" / "review.json").exists()

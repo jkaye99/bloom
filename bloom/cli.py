@@ -108,17 +108,7 @@ def main(argv: list[str] | None = None) -> None:
         default=settings.include_lockfiles,
         help="Include lockfiles like Cargo.lock in review input",
     )
-    parser.add_argument(
-        "--repo-aware-analysis-config",
-        dest="repo_aware_analysis_config",
-        action=argparse.BooleanOptionalAction,
-        default=settings.repo_aware_analysis_config,
-        help=(
-            "Enable Bloom's conservative repo-aware Lorekeeper analysis config. "
-            "This excludes common noisy roots like node_modules, dist, build, "
-            "target, .venv, and vendor when they exist."
-        ),
-    )
+
 
     args = parser.parse_args(argv)
 
@@ -136,7 +126,6 @@ def main(argv: list[str] | None = None) -> None:
             mode=args.mode,
             llms=llms,
             include_lockfiles=args.include_lockfiles,
-            repo_aware_analysis_config=args.repo_aware_analysis_config,
             packet_profile=args.packet_profile,
             settings=settings,
         )

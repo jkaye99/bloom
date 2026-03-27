@@ -96,6 +96,7 @@ def test_run_review_pipeline_demotes_generic_migration_finding_to_architectural_
                         'category': 'maintainability',
                         'severity': 'low',
                         'file': 'bloom/settings.py',
+                        'change_origin': 'committed',
                         'title': 'Migration caution around settings alignment',
                         'evidence': 'Broad refactor touches config and model wiring.',
                         'explanation': 'This could drift during the migration and is worth verifying.',

@@ -11,7 +11,18 @@ from .models import (
     ReviewPacket,
     ReviewResult,
 )
-from .utils import dedupe_keep_order, group_impacts_by_path
+from .roles import (
+    ANALYSIS_BOUNDARY,
+    CORE_CONTRACT,
+    GENERAL_SOURCE,
+    PACKAGE_BOUNDARY,
+    PERSISTENCE,
+    PROMPT_CONTRACT,
+    PROVIDER_BEHAVIOR,
+    RUNTIME_ORCHESTRATION,
+    SETTINGS_CONFIGURATION,
+)
+from .utils import dedupe_keep_order, finding_entry_key, group_impacts_by_entry, missing_test_entry_key
 from .schema import StrictBloomModel
 
 
@@ -80,8 +91,8 @@ class ReviewQualityEvaluation(StrictBloomModel):
 _PYDANTIC_MIGRATION_CASE = ReviewQualityCaseDefinition(
     name="pydantic_migration",
     required_priority_roles_on_large_refactor=(
-        "runtime_orchestration",
-        "provider_behavior",
+        RUNTIME_ORCHESTRATION,
+        PROVIDER_BEHAVIOR,
     ),
     max_generic_caution_share=0.5,
     required_signal_groups=(
@@ -93,9 +104,9 @@ _PYDANTIC_MIGRATION_CASE = ReviewQualityCaseDefinition(
 _REVIEW_PACKET_UPDATES_CASE = ReviewQualityCaseDefinition(
     name="review_packet_updates",
     required_priority_roles_on_large_refactor=(
-        "runtime_orchestration",
-        "analysis_boundary",
-        "core_contract",
+        RUNTIME_ORCHESTRATION,
+        ANALYSIS_BOUNDARY,
+        CORE_CONTRACT,
     ),
     max_generic_caution_share=0.5,
     required_signal_groups=(
@@ -218,7 +229,7 @@ def _check_missing_tests_when_related_tests_exist(
     packet: ReviewPacket,
     review: ReviewResult,
 ) -> ReviewQualityCheckResult:
-    impacts_by_path = group_impacts_by_path(packet.impacts)
+    impacts_by_entry = group_impacts_by_entry(packet.impacts)
     offenders: list[str] = []
 
     for missing_test in review.missing_tests:
@@ -227,9 +238,14 @@ def _check_missing_tests_when_related_tests_exist(
             if hasattr(missing_test, "file")
             else missing_test.get("file", "")
         )
-        impacts = impacts_by_path.get(missing_test_file, [])
+        missing_test_origin = (
+            missing_test.change_origin
+            if hasattr(missing_test, "change_origin")
+            else missing_test.get("change_origin", "committed")
+        )
+        impacts = impacts_by_entry.get((missing_test_file, missing_test_origin), [])
         if any(impact.related_changed_tests for impact in impacts):
-            offenders.append(missing_test_file)
+            offenders.append(f"{missing_test_file} [{missing_test_origin}]")
 
     passed = not offenders
     detail = (
@@ -275,14 +291,14 @@ def _finding_is_generic_caution(
         return True
 
     generic_roles = {
-        "core_contract",
-        "provider_behavior",
-        "persistence",
-        "settings_configuration",
-        "prompt_contract",
-        "package_boundary",
-        "analysis_boundary",
-        "general_source",
+        CORE_CONTRACT,
+        PROVIDER_BEHAVIOR,
+        PERSISTENCE,
+        SETTINGS_CONFIGURATION,
+        PROMPT_CONTRACT,
+        PACKAGE_BOUNDARY,
+        ANALYSIS_BOUNDARY,
+        GENERAL_SOURCE,
     }
     return all(impact.file_role in generic_roles for impact in impacts)
 
@@ -302,12 +318,12 @@ def _check_generic_cautions_do_not_dominate(
     packet: ReviewPacket,
     review: ReviewResult,
 ) -> ReviewQualityCheckResult:
-    impacts_by_path = group_impacts_by_path(packet.impacts)
+    impacts_by_entry = group_impacts_by_entry(packet.impacts)
     generic_count = 0
     concrete_count = 0
 
     for finding in review.findings:
-        impacts = impacts_by_path.get(finding.file, [])
+        impacts = impacts_by_entry.get(finding_entry_key(finding), [])
         if _finding_is_generic_caution(finding, impacts):
             generic_count += 1
         elif _finding_is_concrete(finding, impacts):

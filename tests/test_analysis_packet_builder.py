@@ -12,6 +12,8 @@ from bloom.analysis.packet_builder import (
 )
 from bloom.analysis.review_facts import ReviewFacts
 from bloom.models import ChangedFile, SemanticChange
+from bloom.policy import ReviewPolicy, RoleRule
+from bloom.policy_defaults import builtin_default_policy
 
 
 class FakeGraph:
@@ -246,7 +248,7 @@ def test_build_review_packet_constructs_impacts_neighbors_and_summary(
         lambda repo_root, paths: {path: gathered_by_path[path] for path in paths},
     )
 
-    def fake_risk_score_and_reasoning(path, deps, dependents, comp_score, comp_size):
+    def fake_risk_score_and_reasoning(path, deps, dependents, comp_score, comp_size, *, file_role=None):
         score = len(deps) + len(dependents) + (comp_score or 0)
         reasons = [f"risk:{path}"]
         flags = [f"flag:{path}"]
@@ -265,7 +267,7 @@ def test_build_review_packet_constructs_impacts_neighbors_and_summary(
 
     monkeypatch.setattr(packet_builder_module, "semantic_changes", fake_semantic_changes)
 
-    def fake_review_focus_score(path, changes, deps, dependents, comp_score, comp_size, patch):
+    def fake_review_focus_score(path, changes, deps, dependents, comp_score, comp_size, patch, *, file_role=None):
         if path == "bloom/app.py":
             return 9, ["focus:app"]
         return 5, ["focus:factory"]
@@ -279,6 +281,7 @@ def test_build_review_packet_constructs_impacts_neighbors_and_summary(
         changed_files=changed_files,
         review_mode="all",
         architectural_memory={"runs": 2},
+        policy=builtin_default_policy(),
     )
 
     assert packet.repo_root == str(tmp_path)
@@ -302,7 +305,7 @@ def test_build_review_packet_constructs_impacts_neighbors_and_summary(
     assert app_impact.component_size == 2
     assert app_impact.cluster_members == ["bloom/app.py", "bloom/review.py"]
     assert app_impact.cluster_id == "cluster:bloom/app.py"
-    assert app_impact.file_role == "runtime_orchestration"
+    assert app_impact.file_role == "general_source"
     assert app_impact.change_kind == "behavior_update"
     assert app_impact.is_behavioral is True
     assert app_impact.risk_flags == ["flag:bloom/app.py"]
@@ -400,13 +403,13 @@ def test_build_review_packet_falls_back_to_empty_dependency_lists_on_graph_error
     monkeypatch.setattr(
         packet_builder_module,
         "risk_score_and_reasoning",
-        lambda path, deps, dependents, comp_score, comp_size: (0, [], []),
+        lambda path, deps, dependents, comp_score, comp_size, *, file_role=None: (0, [], []),
     )
     monkeypatch.setattr(packet_builder_module, "semantic_changes", lambda repo_root, merge_base, changed: [])
     monkeypatch.setattr(
         packet_builder_module,
         "review_focus_score",
-        lambda path, changes, deps, dependents, comp_score, comp_size, patch: (0, []),
+        lambda path, changes, deps, dependents, comp_score, comp_size, patch, *, file_role=None: (0, []),
     )
 
     packet = build_review_packet(
@@ -416,6 +419,7 @@ def test_build_review_packet_falls_back_to_empty_dependency_lists_on_graph_error
         changed_files=changed_files,
         review_mode="branch",
         architectural_memory={},
+        policy=builtin_default_policy(),
     )
 
     assert len(packet.impacts) == 1
@@ -461,13 +465,13 @@ def test_build_review_packet_limits_neighbors_to_max_neighbors(
     monkeypatch.setattr(
         packet_builder_module,
         "risk_score_and_reasoning",
-        lambda path, deps, dependents, comp_score, comp_size: (1, [f"risk:{path}"], [f"flag:{path}"]),
+        lambda path, deps, dependents, comp_score, comp_size, *, file_role=None: (1, [f"risk:{path}"], [f"flag:{path}"]),
     )
     monkeypatch.setattr(packet_builder_module, "semantic_changes", lambda repo_root, merge_base, changed: [])
     monkeypatch.setattr(
         packet_builder_module,
         "review_focus_score",
-        lambda path, changes, deps, dependents, comp_score, comp_size, patch: (1, ["focus"]),
+        lambda path, changes, deps, dependents, comp_score, comp_size, patch, *, file_role=None: (1, ["focus"]),
     )
 
     packet = build_review_packet(
@@ -477,6 +481,7 @@ def test_build_review_packet_limits_neighbors_to_max_neighbors(
         changed_files=changed_files,
         review_mode="branch",
         architectural_memory={},
+        policy=builtin_default_policy(),
     )
 
     assert len(packet.neighbors) == packet_builder_module.MAX_NEIGHBORS
@@ -510,6 +515,7 @@ def test_build_review_packet_handles_no_changed_files_summary_fields_via_empty_n
         changed_files=[],
         review_mode="staged",
         architectural_memory={},
+        policy=builtin_default_policy(),
     )
 
     assert packet.impacts == []
@@ -577,7 +583,7 @@ def test_build_review_packet_notes_co_updated_dependents_and_dependencies(
     monkeypatch.setattr(
         packet_builder_module,
         "risk_score_and_reasoning",
-        lambda path, deps, dependents, comp_score, comp_size: (0, [], []),
+        lambda path, deps, dependents, comp_score, comp_size, *, file_role=None: (0, [], []),
     )
     monkeypatch.setattr(
         packet_builder_module,
@@ -587,7 +593,7 @@ def test_build_review_packet_notes_co_updated_dependents_and_dependencies(
     monkeypatch.setattr(
         packet_builder_module,
         "review_focus_score",
-        lambda path, changes, deps, dependents, comp_score, comp_size, patch: (0, []),
+        lambda path, changes, deps, dependents, comp_score, comp_size, patch, *, file_role=None: (0, []),
     )
 
     packet = build_review_packet(
@@ -597,6 +603,7 @@ def test_build_review_packet_notes_co_updated_dependents_and_dependencies(
         changed_files=changed_files,
         review_mode="branch",
         architectural_memory={},
+        policy=builtin_default_policy(),
     )
 
     impacts_by_path = {impact.path: impact for impact in packet.impacts}
@@ -692,12 +699,12 @@ def test_build_review_packet_adds_annotation_only_note_when_all_changes_are_anno
     monkeypatch.setattr(
         packet_builder_module,
         "risk_score_and_reasoning",
-        lambda path, deps, dependents, comp_score, comp_size: (0, [], []),
+        lambda path, deps, dependents, comp_score, comp_size, *, file_role=None: (0, [], []),
     )
     monkeypatch.setattr(
         packet_builder_module,
         "review_focus_score",
-        lambda path, changes, deps, dependents, comp_score, comp_size, patch: (0, []),
+        lambda path, changes, deps, dependents, comp_score, comp_size, patch, *, file_role=None: (0, []),
     )
     monkeypatch.setattr(
         packet_builder_module,
@@ -721,6 +728,7 @@ def test_build_review_packet_adds_annotation_only_note_when_all_changes_are_anno
         changed_files=changed_files,
         review_mode="branch",
         architectural_memory={},
+        policy=builtin_default_policy(),
     )
 
     notes = packet.impacts[0].notes
@@ -758,12 +766,12 @@ def test_build_review_packet_does_not_add_annotation_only_note_for_real_changes(
     monkeypatch.setattr(
         packet_builder_module,
         "risk_score_and_reasoning",
-        lambda path, deps, dependents, comp_score, comp_size: (0, [], []),
+        lambda path, deps, dependents, comp_score, comp_size, *, file_role=None: (0, [], []),
     )
     monkeypatch.setattr(
         packet_builder_module,
         "review_focus_score",
-        lambda path, changes, deps, dependents, comp_score, comp_size, patch: (0, []),
+        lambda path, changes, deps, dependents, comp_score, comp_size, patch, *, file_role=None: (0, []),
     )
     monkeypatch.setattr(
         packet_builder_module,
@@ -794,6 +802,7 @@ def test_build_review_packet_does_not_add_annotation_only_note_for_real_changes(
         changed_files=changed_files,
         review_mode="branch",
         architectural_memory={},
+        policy=builtin_default_policy(),
     )
 
     notes = packet.impacts[0].notes
@@ -841,15 +850,15 @@ def test_build_review_packet_enables_large_refactor_triage_when_breadth_signals_
     monkeypatch.setattr(
         packet_builder_module,
         "review_focus_score",
-        lambda path, changes, deps, dependents, comp_score, comp_size, patch: (6, ["broad change"]),
+        lambda path, changes, deps, dependents, comp_score, comp_size, patch, *, file_role=None: (6, ["broad change"]),
     )
     monkeypatch.setattr(
         packet_builder_module,
         "risk_score_and_reasoning",
-        lambda path, deps, dependents, comp_score, comp_size: (4, ["risk"], ["flag"]),
+        lambda path, deps, dependents, comp_score, comp_size, *, file_role=None: (4, ["risk"], ["flag"]),
     )
 
-    def fake_review_facts(*, path, status, semantic_changes, dependencies, dependents, cluster_members, changed_test_contexts):
+    def fake_review_facts(*, path, status, semantic_changes, dependencies, dependents, cluster_members, changed_test_contexts, policy=None):
         role_map = {
             "bloom/models.py": "core_contract",
             "bloom/app.py": "runtime_orchestration",
@@ -890,6 +899,7 @@ def test_build_review_packet_enables_large_refactor_triage_when_breadth_signals_
         changed_files=changed_files,
         review_mode="branch",
         architectural_memory={},
+        policy=builtin_default_policy(),
     )
 
     assert packet.triage_mode == "large_refactor"
@@ -908,3 +918,90 @@ def test_build_review_packet_enables_large_refactor_triage_when_breadth_signals_
         "test_support",
     ]
     assert "Large-refactor triage is active:" in packet.summary
+
+
+
+def test_build_review_packet_uses_policy_for_role_classification(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.analysis.packet_builder as packet_builder_module
+
+    changed_files = [
+        make_changed(path="src/service.py", patch="@@ service"),
+        make_changed(path="tests/test_service.py", patch="@@ test"),
+    ]
+
+    graph = FakeGraph(
+        dependencies={
+            "src/service.py": [],
+            "tests/test_service.py": ["src/service.py"],
+        },
+        dependents={
+            "src/service.py": ["tests/test_service.py"],
+            "tests/test_service.py": [],
+        },
+        components=[],
+    )
+
+    monkeypatch.setattr(packet_builder_module, "list_project_files", lambda repo_root, analysis_config=None: [])
+    monkeypatch.setattr(packet_builder_module, "build_dependency_graph", lambda repo_root, files, analysis_config=None: graph)
+    monkeypatch.setattr(
+        packet_builder_module,
+        "_gather_rendered_context",
+        lambda repo_root, paths: {path: (None, None, [], "unavailable") for path in paths},
+    )
+    monkeypatch.setattr(packet_builder_module, "semantic_changes", lambda repo_root, merge_base, changed_file: [])
+    monkeypatch.setattr(
+        packet_builder_module,
+        "review_focus_score",
+        lambda path, changes, deps, dependents, comp_score, comp_size, patch, *, file_role=None: (0, []),
+    )
+    monkeypatch.setattr(
+        packet_builder_module,
+        "risk_score_and_reasoning",
+        lambda path, deps, dependents, comp_score, comp_size, *, file_role=None: (0, [], []),
+    )
+
+    policy = ReviewPolicy(
+        settings_rules=[RoleRule(match_type="glob", pattern="src/**", role="service_layer")],
+        builtin_rules=[RoleRule(match_type="glob", pattern="tests/**", role="test_support")],
+    )
+
+    packet = build_review_packet(
+        repo_root=tmp_path,
+        base_ref="main",
+        merge_base="abc123",
+        changed_files=changed_files,
+        review_mode="branch",
+        architectural_memory={},
+        policy=policy,
+    )
+
+    impacts = {impact.path: impact for impact in packet.impacts}
+    assert impacts["src/service.py"].file_role == "service_layer"
+    assert impacts["tests/test_service.py"].file_role == "test_support"
+    assert impacts["src/service.py"].related_changed_tests == ["tests/test_service.py"]
+
+
+def test_build_review_packet_requires_policy(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.analysis.packet_builder as packet_builder_module
+
+    monkeypatch.setattr(packet_builder_module, "list_project_files", lambda repo_root, analysis_config=None: [])
+    monkeypatch.setattr(packet_builder_module, "build_dependency_graph", lambda repo_root, files, analysis_config=None: FakeGraph())
+
+    with pytest.raises(ValueError) as exc_info:
+        build_review_packet(
+            repo_root=tmp_path,
+            base_ref="main",
+            merge_base="abc123",
+            changed_files=[],
+            review_mode="branch",
+            architectural_memory={},
+            policy=None,
+        )
+
+    assert "requires an explicit ReviewPolicy" in str(exc_info.value)

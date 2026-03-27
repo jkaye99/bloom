@@ -14,7 +14,9 @@ from bloom.models import (
     ReviewPacket,
     SemanticChange,
 )
-from bloom.utils import LARGE_REFACTOR_REPRESENTATIVE_ROLES, dedupe_keep_order
+from bloom.policy import ReviewPolicy
+from bloom.roles import TEST_SUPPORT
+from bloom.utils import LARGE_REFACTOR_REPRESENTATIVE_ROLES, dedupe_keep_order, make_entry_key
 
 from . import lorekeeper_adapter
 from .graph_context import (
@@ -231,7 +233,10 @@ def build_review_packet(
     packet_profile: PacketProfile = "standard",
     architectural_memory: MemorySummary,
     analysis_config: Any | None = None,
+    policy: ReviewPolicy | None = None,
 ) -> ReviewPacket:
+    if policy is None:
+        raise ValueError("build_review_packet() requires an explicit ReviewPolicy.")
     files = list_project_files(repo_root, analysis_config=analysis_config)
     graph = build_dependency_graph(repo_root, files, analysis_config=analysis_config)
     comps = {
@@ -268,6 +273,7 @@ def build_review_packet(
         comp_score = comp.score if comp else None
         comp_size = comp.size if comp else None
         members = list(comp.members) if comp else [path]
+        file_role = derive_file_role(path, policy)
 
         risk_score, risk_reasoning, risk_flags = risk_score_and_reasoning(
             path,
@@ -275,6 +281,7 @@ def build_review_packet(
             dependents,
             comp_score,
             comp_size,
+            file_role=file_role,
         )
 
         changes = semantic_changes(repo_root, merge_base, cf)
@@ -287,6 +294,7 @@ def build_review_packet(
             comp_score,
             comp_size,
             cf.patch,
+            file_role=file_role,
         )
 
         if cf.change_origin != "committed":
@@ -333,7 +341,7 @@ def build_review_packet(
                 "component_score": comp_score,
                 "component_size": comp_size,
                 "component_members": members,
-                "file_role": derive_file_role(path),
+                "file_role": file_role,
                 "risk_flags": risk_flags,
                 "risk_score": risk_score,
                 "risk_reasoning": risk_reasoning,
@@ -344,14 +352,14 @@ def build_review_packet(
             }
         )
 
-    changed_test_contexts: dict[str, ChangedTestContext] = {
-        context["path"]: ChangedTestContext(
+    changed_test_contexts: dict[tuple[str, str], ChangedTestContext] = {
+        make_entry_key(context["path"], context["changed_file"].change_origin): ChangedTestContext(
             path=context["path"],
             dependencies=tuple(context["dependencies"]),
             dependents=tuple(context["dependents"]),
         )
         for context in raw_contexts
-        if context["file_role"] == "test_support"
+        if context["file_role"] == TEST_SUPPORT
     }
 
     impacts: list[FileImpact] = []
@@ -367,6 +375,7 @@ def build_review_packet(
             dependents=context["dependents"],
             cluster_members=context["component_members"],
             changed_test_contexts=changed_test_contexts,
+            policy=policy,
         )
 
         if facts.related_changed_tests:

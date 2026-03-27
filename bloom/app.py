@@ -25,6 +25,7 @@ from .models import (
     ScholarResult,
     ScoutResult,
 )
+from .policy import ReviewPolicy, resolve_review_policy
 from .providers.base import ReviewerProvider
 from .providers.factory import create_provider_for_target
 from .review import run_review_pipeline
@@ -45,6 +46,7 @@ class ReviewRun:
     scout_result: ScoutResult
     scholar_result: ScholarResult
     llms: ReviewLlmTargets
+    policy: ReviewPolicy
 
     @property
     def scout_target(self) -> LlmTarget:
@@ -66,9 +68,9 @@ def run_review_job(
     mode: str = "all",
     llms: ReviewLlmTargets | None = None,
     include_lockfiles: bool | None = None,
-    repo_aware_analysis_config: bool | None = None,
     packet_profile: PacketProfile | None = None,
     settings: BloomSettings | None = None,
+    policy: ReviewPolicy | None = None,
 ) -> ReviewRun:
     """Run a full Bloom review job.
 
@@ -84,11 +86,6 @@ def run_review_job(
         include_lockfiles
         if include_lockfiles is not None
         else resolved_settings.include_lockfiles
-    )
-    resolved_repo_aware_analysis_config = (
-        repo_aware_analysis_config
-        if repo_aware_analysis_config is not None
-        else resolved_settings.repo_aware_analysis_config
     )
     resolved_packet_profile = (
         packet_profile
@@ -132,9 +129,10 @@ def run_review_job(
     memory_state = load_memory(repo_root)
     memory_summary = MemorySummary.model_validate(summarize_memory(memory_state))
     memory_runs_before = memory_summary.runs
+    resolved_policy = policy or resolve_review_policy(repo_root, resolved_settings)
     analysis_config = build_analysis_config(
         repo_root,
-        enabled=resolved_repo_aware_analysis_config,
+        policy=resolved_policy,
     )
 
     packet = build_review_packet(
@@ -146,6 +144,7 @@ def run_review_job(
         packet_profile=resolved_packet_profile,
         architectural_memory=memory_summary,
         analysis_config=analysis_config,
+        policy=resolved_policy,
     )
 
     provider_cache: dict[LlmTarget, ReviewerProvider] = {}
@@ -182,4 +181,5 @@ def run_review_job(
         scout_result=scout_result,
         scholar_result=scholar_result,
         llms=resolved_llms,
+        policy=resolved_policy,
     )

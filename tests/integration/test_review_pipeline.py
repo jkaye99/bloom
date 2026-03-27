@@ -75,6 +75,7 @@ _SCRIBE_RESPONSE = {
             "category": "architecture",
             "severity": "medium",
             "file": "bloom/app.py",
+            "change_origin": "committed",
             "title": "Factory-based provider instantiation risks",
             "evidence": "run_review_job now uses a provider string parameter to instantiate objects via a factory.",
             "explanation": "Moving from concrete class injection to string-based factory resolution introduces runtime failure paths if providers are invalid or misconfigured.",
@@ -326,7 +327,7 @@ def test_run_review_pipeline_rewrites_missing_tests_from_packet_evidence() -> No
             "overall_risk": "medium",
             "findings": [],
             "missing_tests": [
-                {"file": "bloom/settings.py", "reason": "maybe missing tests"}
+                {"file": "bloom/settings.py", "change_origin": "committed", "reason": "maybe missing tests"}
             ],
             "architectural_notes": [],
         }

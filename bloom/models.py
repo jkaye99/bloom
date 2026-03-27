@@ -4,6 +4,7 @@ from typing import Literal, TypeAlias
 
 from pydantic import Field, ValidationError, field_validator
 
+from .roles import GENERAL_SOURCE
 from .schema import StrictBloomModel, StrictBloomMutableModel
 
 
@@ -30,18 +31,7 @@ RiskLevel: TypeAlias = Literal["low", "medium", "high"]
 ConfidenceLevel: TypeAlias = Literal["low", "medium", "high"]
 PacketProfile: TypeAlias = Literal["lean", "standard", "deep"]
 TriageMode: TypeAlias = Literal["standard", "large_refactor"]
-FileRole: TypeAlias = Literal[
-    "runtime_orchestration",
-    "provider_behavior",
-    "persistence",
-    "settings_configuration",
-    "prompt_contract",
-    "analysis_boundary",
-    "core_contract",
-    "test_support",
-    "package_boundary",
-    "general_source",
-]
+FileRole: TypeAlias = str
 ChangeKind: TypeAlias = Literal[
     "behavior_update",
     "schema_only",
@@ -160,7 +150,7 @@ class FileImpact(StrictBloomModel):
     compact_skeleton: str | None = None
     analysis_mode: AnalysisMode = "unknown"
 
-    file_role: FileRole = "general_source"
+    file_role: FileRole = GENERAL_SOURCE
     change_kind: ChangeKind = "unknown"
     is_behavioral: bool = False
     behavior_reasons: list[str] = Field(default_factory=list)
@@ -277,6 +267,7 @@ class ReviewFinding(StrictBloomModel):
     category: FindingCategory
     severity: RiskLevel
     file: str
+    change_origin: ChangeOrigin = "committed"
     title: str
     evidence: str
     explanation: str
@@ -286,6 +277,7 @@ class ReviewFinding(StrictBloomModel):
 
 class MissingTest(StrictBloomModel):
     file: str
+    change_origin: ChangeOrigin = "committed"
     reason: str
 
 

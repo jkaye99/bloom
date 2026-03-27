@@ -3,21 +3,30 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from bloom.models import ChangeKind, FileRole, SemanticChange
-from bloom.utils import dedupe_keep_order
+from bloom.policy import ReviewPolicy, classify_path
+from bloom.roles import (
+    ANALYSIS_BOUNDARY,
+    CORE_CONTRACT,
+    PERSISTENCE,
+    PROMPT_CONTRACT,
+    PROVIDER_BEHAVIOR,
+    RUNTIME_ORCHESTRATION,
+    SETTINGS_CONFIGURATION,
+    TEST_SUPPORT,
+)
+from bloom.utils import ImpactEntryKey, dedupe_keep_order
 
-from .scoring import is_annotation_only_change, is_probable_test_path
+from .scoring import is_annotation_only_change
 
 
-_RUNTIME_ROLE = "runtime_orchestration"
-_PROVIDER_ROLE = "provider_behavior"
-_PERSISTENCE_ROLE = "persistence"
-_SETTINGS_ROLE = "settings_configuration"
-_PROMPT_ROLE = "prompt_contract"
-_ANALYSIS_ROLE = "analysis_boundary"
-_CORE_ROLE = "core_contract"
-_TEST_ROLE = "test_support"
-_PACKAGE_ROLE = "package_boundary"
-_GENERAL_ROLE = "general_source"
+_RUNTIME_ROLE = RUNTIME_ORCHESTRATION
+_PROVIDER_ROLE = PROVIDER_BEHAVIOR
+_PERSISTENCE_ROLE = PERSISTENCE
+_SETTINGS_ROLE = SETTINGS_CONFIGURATION
+_PROMPT_ROLE = PROMPT_CONTRACT
+_ANALYSIS_ROLE = ANALYSIS_BOUNDARY
+_CORE_ROLE = CORE_CONTRACT
+_TEST_ROLE = TEST_SUPPORT
 
 _DIRECT_RUNTIME_ROLES = {
     _RUNTIME_ROLE,
@@ -58,45 +67,10 @@ def _parts(path: str) -> list[str]:
     return [part for part in path.lower().split("/") if part]
 
 
-def derive_file_role(path: str) -> FileRole:
-    lowered = path.lower()
-    filename = _filename(path)
-    parts = _parts(path)
-
-    if is_probable_test_path(path):
-        return _TEST_ROLE
-
-    if filename in {"__init__.py", "mod.rs", "index.ts", "index.tsx", "index.js", "index.jsx"}:
-        return _PACKAGE_ROLE
-
-    if "/providers/" in lowered or (parts and parts[0] == "providers"):
-        return _PROVIDER_ROLE
-
-    if "/prompts/" in lowered or (parts and parts[0] == "prompts"):
-        return _PROMPT_ROLE
-
-    if "/analysis/" in lowered or (parts and parts[0] == "analysis"):
-        return _ANALYSIS_ROLE
-
-    if filename in {"app.py", "review.py", "cli.py", "main.py", "__main__.py", "manage.py"}:
-        return _RUNTIME_ROLE
-
-    if any(token in filename for token in ("runtime", "runner", "workflow", "pipeline", "orchestr")):
-        return _RUNTIME_ROLE
-
-    if any(token in filename for token in ("memory", "state", "store", "cache", "persist")):
-        return _PERSISTENCE_ROLE
-
-    if any(token in filename for token in ("settings", "config", "options", "defaults", "env", "environment")):
-        return _SETTINGS_ROLE
-
-    if filename in {"models.py", "schema.py", "types.py", "contracts.py"}:
-        return _CORE_ROLE
-
-    if any(token in parts for token in ("models", "schema", "types", "contracts")):
-        return _CORE_ROLE
-
-    return _GENERAL_ROLE
+def derive_file_role(path: str, policy: ReviewPolicy | None) -> FileRole:
+    if policy is None:
+        raise ValueError("derive_file_role() requires an explicit ReviewPolicy.")
+    return classify_path(path, policy)
 
 
 def derive_cluster_members(path: str, members: list[str]) -> list[str]:
@@ -279,7 +253,7 @@ def derive_related_changed_tests(
     file_role: FileRole,
     dependencies: list[str],
     dependents: list[str],
-    changed_test_contexts: dict[str, ChangedTestContext],
+    changed_test_contexts: dict[ImpactEntryKey, ChangedTestContext],
 ) -> list[str]:
     if file_role == _TEST_ROLE:
         return []
@@ -288,7 +262,12 @@ def derive_related_changed_tests(
     dependency_set = set(dependencies)
     dependent_set = set(dependents)
 
-    for test_path, context in changed_test_contexts.items():
+    for test_entry, context in changed_test_contexts.items():
+        if isinstance(test_entry, tuple):
+            test_path, _test_origin = test_entry
+        else:
+            test_path = test_entry
+
         if test_path == path:
             continue
 
@@ -315,9 +294,12 @@ def derive_review_facts(
     dependencies: list[str],
     dependents: list[str],
     cluster_members: list[str],
-    changed_test_contexts: dict[str, ChangedTestContext],
+    changed_test_contexts: dict[ImpactEntryKey, ChangedTestContext],
+    policy: ReviewPolicy | None,
 ) -> ReviewFacts:
-    file_role = derive_file_role(path)
+    if policy is None:
+        raise ValueError("derive_review_facts() requires an explicit ReviewPolicy.")
+    file_role = derive_file_role(path, policy)
     normalized_cluster_members = derive_cluster_members(path, cluster_members)
     cluster_id = derive_cluster_id(path, normalized_cluster_members)
     is_behavioral, behavior_reasons = derive_behavioral_facts(

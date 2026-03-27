@@ -7,7 +7,7 @@ name = "bloom"
 version = "0.1.0"
 description = "Architecture-aware automated code review"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.13"
 authors = [
   { name = "John Kaye" }
 ]
@@ -20,6 +20,7 @@ dependencies = [
   "pydantic-settings>=2.13.1",
   "python-dotenv",
   "rich",
+  "wcmatch>=10.0",
   # "lorekeeper" -- pip install lorekeeper --extra-url-index gitlab
 ]
 
@@ -40,6 +41,7 @@ include-package-data = true
 include = ["bloom*"]
 
 [tool.pytest.ini_options]
+norecursedirs = ["tests/fixtures"]
 testpaths = ["tests"]
 markers = [
   "integration: marks integration tests",

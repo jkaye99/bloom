@@ -6,6 +6,8 @@ from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from .models import LlmTarget, PacketProfile, ReviewLlmTargets
+from .policy import ReviewPolicy, RoleRule, merge_policies
+from .policy_defaults import builtin_default_policy
 from .providers.config import ProviderConfig, provider_config_for_target
 
 
@@ -89,16 +91,31 @@ class BloomSettings(_BloomBaseSettings):
         default="standard",
         validation_alias=AliasChoices("BLOOM_PACKET_PROFILE"),
     )
+    settings_rules: list[RoleRule] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("BLOOM_SETTINGS_RULES"),
+    )
+    analysis_exclude_roots: list[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("BLOOM_ANALYSIS_EXCLUDE_ROOTS"),
+    )
+    analysis_exclude_globs: list[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("BLOOM_ANALYSIS_EXCLUDE_GLOBS"),
+    )
+    source_root_candidates: list[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("BLOOM_SOURCE_ROOT_CANDIDATES"),
+    )
+    test_root_candidates: list[str] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("BLOOM_TEST_ROOT_CANDIDATES"),
+    )
 
     include_lockfiles: bool = Field(
         default=False,
         validation_alias=AliasChoices("BLOOM_INCLUDE_LOCKFILES"),
     )
-    repo_aware_analysis_config: bool = Field(
-        default=True,
-        validation_alias=AliasChoices("BLOOM_REPO_AWARE_ANALYSIS_CONFIG"),
-    )
-
     gemini: GeminiSettings = Field(default_factory=GeminiSettings)
     ollama: OllamaSettings = Field(default_factory=OllamaSettings)
     openai_compatible: OpenAICompatibleSettings = Field(
@@ -136,6 +153,17 @@ class BloomSettings(_BloomBaseSettings):
             openai_api_key=self.openai_compatible.api_key,
             openai_base_url=self.openai_compatible.base_url,
         )
+
+    def to_review_policy(self) -> ReviewPolicy:
+        builtin = builtin_default_policy()
+        settings_layer = ReviewPolicy(
+            settings_rules=list(self.settings_rules),
+            analysis_exclude_roots=list(self.analysis_exclude_roots),
+            analysis_exclude_globs=list(self.analysis_exclude_globs),
+            source_root_candidates=list(self.source_root_candidates),
+            test_root_candidates=list(self.test_root_candidates),
+        )
+        return merge_policies(builtin, settings_layer)
 
 
 def load_settings() -> BloomSettings:

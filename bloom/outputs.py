@@ -10,6 +10,13 @@ if TYPE_CHECKING:
     from .app import ReviewRun
 
 
+def _resolve_output_path(repo_root: Path, output_path: str | Path) -> Path:
+    path = Path(output_path)
+    if path.is_absolute():
+        return path
+    return repo_root / path
+
+
 def write_outputs(
     run: ReviewRun,
     *,
@@ -18,17 +25,27 @@ def write_outputs(
     packet_out: str | Path = "review_packet.json",
     debug_llm_out: str | Path = "review_llm_debug.json",
 ) -> None:
-    Path(packet_out).write_text(
+    packet_path = _resolve_output_path(run.repo_root, packet_out)
+    json_path = _resolve_output_path(run.repo_root, json_out)
+    md_path = _resolve_output_path(run.repo_root, md_out)
+    debug_path = _resolve_output_path(run.repo_root, debug_llm_out)
+
+    packet_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    md_path.parent.mkdir(parents=True, exist_ok=True)
+    debug_path.parent.mkdir(parents=True, exist_ok=True)
+
+    packet_path.write_text(
         run.packet.model_dump_json(indent=2),
         encoding="utf-8",
     )
 
-    Path(json_out).write_text(
+    json_path.write_text(
         run.result.model_dump_json(indent=2),
         encoding="utf-8",
     )
 
-    Path(md_out).write_text(
+    md_path.write_text(
         to_markdown(run.result),
         encoding="utf-8",
     )
@@ -42,7 +59,7 @@ def write_outputs(
         scout=run.scout_result,
         scholar=run.scholar_result,
     )
-    Path(debug_llm_out).write_text(
+    debug_path.write_text(
         debug_artifact.model_dump_json(indent=2),
         encoding="utf-8",
     )
@@ -85,7 +102,7 @@ def print_summary(
     print()
 
     for finding in run.result.findings:
-        print(f"[{finding.severity.upper()}] {finding.file}: {finding.title}")
+        print(f"[{finding.severity.upper()}] {finding.file} [{finding.change_origin}]: {finding.title}")
         print(f"  Category: {finding.category}")
         print(f"  Evidence: {finding.evidence}")
         print(f"  Why: {finding.explanation}")
