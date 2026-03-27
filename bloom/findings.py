@@ -3,7 +3,15 @@ from __future__ import annotations
 import re
 
 from .models import FileImpact, ReviewFinding, ReviewPacket, ReviewResult
-from .utils import dedupe_keep_order, group_impacts_by_path
+from .roles import (
+    CORE_CONTRACT,
+    PACKAGE_BOUNDARY,
+    PERSISTENCE,
+    PROMPT_CONTRACT,
+    PROVIDER_BEHAVIOR,
+    SETTINGS_CONFIGURATION,
+)
+from .utils import dedupe_keep_order, finding_entry_key, group_impacts_by_entry
 
 
 _GENERIC_CAUTION_TERMS = (
@@ -69,14 +77,14 @@ _CONCRETE_SEMANTIC_CHANGE_KINDS = {
     "file_deleted",
 }
 _GENERIC_CAUTION_FILE_ROLES = {
-    "core_contract",
-    "provider_behavior",
-    "persistence",
-    "settings_configuration",
-    "prompt_contract",
-    "package_boundary",
+    CORE_CONTRACT,
+    PROVIDER_BEHAVIOR,
+    PERSISTENCE,
+    SETTINGS_CONFIGURATION,
+    PROMPT_CONTRACT,
+    PACKAGE_BOUNDARY,
 }
-_PATH_RE = re.compile(r"[A-Za-z0-9_./-]+\.[A-Za-z0-9_]+")
+_PATH_RE = re.compile(r"([A-Za-z0-9_./-]+\.[A-Za-z0-9_]+)")
 
 
 def _finding_text(finding: ReviewFinding) -> str:
@@ -96,12 +104,27 @@ def _has_concrete_text_signal(text: str) -> bool:
     return any(term in text for term in _CONCRETE_TEXT_TERMS)
 
 
+def _looks_like_repo_path(token: str) -> bool:
+    if "/" not in token:
+        return False
+    filename = token.rsplit("/", 1)[-1]
+    if "." not in filename:
+        return False
+    stem, ext = filename.rsplit(".", 1)
+    if not stem or not ext:
+        return False
+    return ext.isalnum() and 1 <= len(ext) <= 6
+
+
+
 def _mentioned_other_paths(text: str, current_path: str) -> list[str]:
     current = current_path.lower()
     found: list[str] = []
-    for match in _PATH_RE.findall(text):
-        normalized = match.lower().rstrip(".,:;)")
+    for raw_match in _PATH_RE.findall(text):
+        normalized = raw_match.lower().rstrip(".,:;)")
         if normalized == current:
+            continue
+        if not _looks_like_repo_path(normalized):
             continue
         found.append(normalized)
     return dedupe_keep_order(found)
@@ -183,7 +206,7 @@ def _looks_generic_migration_caution(
 
 def _demotion_note(finding: ReviewFinding) -> str:
     return (
-        f"{finding.file}: {finding.title}. Broad migration/refactor caution was "
+        f"{finding.file} [{finding.change_origin}]: {finding.title}. Broad migration/refactor caution was "
         "demoted from findings because the packet does not show a specific "
         "mismatch, risky behavior path, or missing required evidence."
     )
@@ -191,7 +214,7 @@ def _demotion_note(finding: ReviewFinding) -> str:
 
 def _consumer_demotion_note(finding: ReviewFinding) -> str:
     return (
-        f"{finding.file}: {finding.title}. Generic consumer-compatibility caution was "
+        f"{finding.file} [{finding.change_origin}]: {finding.title}. Generic consumer-compatibility caution was "
         "demoted from findings because the packet does not show a specific caller or "
         "consumer mismatch."
     )
@@ -212,13 +235,13 @@ def refine_review_result(
     packet: ReviewPacket,
     result: ReviewResult,
 ) -> ReviewResult:
-    impacts_by_path = group_impacts_by_path(packet.impacts)
+    impacts_by_entry = group_impacts_by_entry(packet.impacts)
 
     kept_findings: list[ReviewFinding] = []
     architectural_notes = list(result.architectural_notes)
 
     for finding in result.findings:
-        impacts = impacts_by_path.get(finding.file, [])
+        impacts = impacts_by_entry.get(finding_entry_key(finding), [])
         if _looks_generic_consumer_compatibility_caution(finding, impacts):
             architectural_notes.append(_consumer_demotion_note(finding))
             continue

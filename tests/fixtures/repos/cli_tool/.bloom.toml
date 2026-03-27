@@ -1,0 +1,12 @@
+analysis_exclude_roots = ["build"]
+analysis_exclude_globs = ["**/*.cli.snap"]
+source_root_candidates = ["app"]
+test_root_candidates = ["tests"]
+
+[[repo_rules]]
+match_type = "glob"
+pattern = "app/**"
+role = "tooling_source"
+
+[exact_path_overrides]
+"app/main.py" = "runtime_orchestration"

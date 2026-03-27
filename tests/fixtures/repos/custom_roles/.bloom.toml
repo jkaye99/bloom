@@ -1,0 +1,15 @@
+analysis_exclude_roots = ["samples"]
+analysis_exclude_globs = ["**/*.custom.snap"]
+
+[[repo_rules]]
+match_type = "glob"
+pattern = "src/ingest/**"
+role = "ingestion_layer"
+
+[[repo_rules]]
+match_type = "glob"
+pattern = "src/serve/**"
+role = "serving_layer"
+
+[exact_path_overrides]
+"src/bootstrap.py" = "runtime_orchestration"

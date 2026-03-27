@@ -625,3 +625,54 @@ def test_eval_cli_exits_nonzero_on_failed_case(tmp_path: Path) -> None:
         )
 
     assert exc_info.value.code == 1
+
+
+def test_evaluate_review_quality_checks_missing_tests_by_change_origin() -> None:
+    packet = ReviewPacket(
+        repo_root=".",
+        base_ref="main",
+        merge_base="abc123",
+        review_mode="branch",
+        packet_profile="standard",
+        architectural_memory={"runs": 0},
+        changed_files=[
+            ChangedFile(path="src/app.py", status="M", change_origin="committed"),
+            ChangedFile(path="src/app.py", status="M", change_origin="unstaged"),
+        ],
+        impacts=[
+            FileImpact(
+                path="src/app.py",
+                change_origin="committed",
+                file_role="general_source",
+                change_kind="behavior_update",
+                is_behavioral=True,
+                related_changed_tests=["tests/test_app.py"],
+                review_focus_score=8,
+                risk_score=6,
+            ),
+            FileImpact(
+                path="src/app.py",
+                change_origin="unstaged",
+                file_role="general_source",
+                change_kind="behavior_update",
+                is_behavioral=True,
+                review_focus_score=7,
+                risk_score=5,
+            ),
+        ],
+        neighbors=[],
+        summary="packet",
+    )
+    review = ReviewResult(
+        summary="summary",
+        overall_risk="medium",
+        findings=[],
+        missing_tests=[
+            MissingTest(file="src/app.py", change_origin="unstaged", reason="missing tests"),
+        ],
+        architectural_notes=[],
+    )
+
+    result = evaluate_review_quality(case_name="review_packet_updates", packet=packet, review=review, debug=make_debug())
+    check = {check.name: check for check in result.checks}["missing_tests_respect_related_tests"]
+    assert check.passed is True

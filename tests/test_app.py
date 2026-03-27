@@ -185,6 +185,53 @@ def test_run_review_job_success_with_explicit_base(
     ]
 
 
+def test_run_review_job_accepts_explicit_policy_injection(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.app as app_module
+    from bloom.policy import ReviewPolicy
+
+    changed_files = [make_changed(path="bloom/app.py", patch="patch")]
+    packet = object()
+    explicit_policy = ReviewPolicy(analysis_exclude_roots=["tmp"])
+
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
+    monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
+    monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "main")
+    monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
+    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref: "mbase")
+    monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: changed_files)
+    monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
+    monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
+    monkeypatch.setattr(app_module, "resolve_review_policy", lambda repo_root, settings: (_ for _ in ()).throw(AssertionError("should not resolve policy")))
+
+    captured: dict[str, object] = {}
+
+    def fake_build_analysis_config(repo_root: Path, *, policy):
+        captured["analysis_policy"] = policy
+        return None
+
+    def fake_build_review_packet(**kwargs):
+        captured["packet_policy"] = kwargs["policy"]
+        return packet
+
+    monkeypatch.setattr(app_module, "build_analysis_config", fake_build_analysis_config)
+    monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
+    monkeypatch.setattr(app_module, "create_provider_for_target", lambda target, settings=None: object())
+    monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
+    monkeypatch.setattr(app_module, "update_memory", lambda repo_root, state, packet_obj, result: None)
+
+    run = run_review_job(repo=tmp_path, mode="branch", policy=explicit_policy)
+
+    assert run.policy == explicit_policy
+    assert captured == {
+        "analysis_policy": explicit_policy,
+        "packet_policy": explicit_policy,
+    }
+
+
 def test_run_review_job_uses_detected_base_for_branch_mode(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

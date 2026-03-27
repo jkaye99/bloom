@@ -7,6 +7,8 @@ import pytest
 from pydantic import ValidationError
 
 from bloom.analysis import lorekeeper_adapter
+from bloom.policy import ReviewPolicy, merge_policies
+from bloom.policy_defaults import builtin_default_policy
 
 
 def test_list_project_files_normalizes_and_deduplicates(
@@ -242,11 +244,26 @@ def test_gather_files_raises_validation_error_for_malformed_lorekeeper_result(
     assert "files.0.content" in str(exc_info.value)
 
 
-def test_build_analysis_config_returns_none_when_disabled(tmp_path: Path) -> None:
-    assert lorekeeper_adapter.build_analysis_config(tmp_path, enabled=False) is None
+def test_build_analysis_config_requires_policy(tmp_path: Path) -> None:
+    with pytest.raises(ValueError) as exc_info:
+        lorekeeper_adapter.build_analysis_config(tmp_path)
+
+    assert "requires an explicit ReviewPolicy" in str(exc_info.value)
 
 
-def test_build_analysis_config_detects_common_repo_roots(
+def test_build_analysis_config_returns_none_without_lorekeeper_config_cls(tmp_path: Path) -> None:
+    original = getattr(lorekeeper_adapter.lorekeeper, "PyAnalysisConfig", None)
+    lorekeeper_adapter.lorekeeper.PyAnalysisConfig = None
+    try:
+        assert lorekeeper_adapter.build_analysis_config(
+            tmp_path,
+            policy=builtin_default_policy(),
+        ) is None
+    finally:
+        lorekeeper_adapter.lorekeeper.PyAnalysisConfig = original
+
+
+def test_build_analysis_config_uses_builtin_policy_defaults_when_policy_provided(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -255,11 +272,12 @@ def test_build_analysis_config_detects_common_repo_roots(
     (tmp_path / "vendor").mkdir()
     (tmp_path / ".venv").mkdir()
     (tmp_path / "tests").mkdir()
-    (tmp_path / "bloom").mkdir()
+    (tmp_path / "src").mkdir()
 
     class FakePyAnalysisConfig:
         def __init__(self, **kwargs):
             self.exclude_roots = kwargs.get("exclude_roots", [])
+            self.exclude_globs = kwargs.get("exclude_globs", [])
             self.source_roots = kwargs.get("source_roots", [])
             self.test_roots = kwargs.get("test_roots", [])
             self.generated_roots = kwargs.get("generated_roots", [])
@@ -271,11 +289,132 @@ def test_build_analysis_config_detects_common_repo_roots(
         FakePyAnalysisConfig,
     )
 
-    config = lorekeeper_adapter.build_analysis_config(tmp_path, enabled=True)
+    config = lorekeeper_adapter.build_analysis_config(
+        tmp_path,
+        policy=builtin_default_policy(),
+    )
 
     assert config is not None
     assert config.exclude_roots == ["node_modules", "dist", "vendor", ".venv"]
-    assert config.source_roots == ["bloom"]
+    assert config.exclude_globs == []
+    assert config.source_roots == ["src"]
     assert config.test_roots == ["tests"]
     assert config.generated_roots == ["dist"]
     assert config.vendor_roots == ["node_modules", "vendor"]
+
+
+def test_build_analysis_config_uses_review_policy_when_provided(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "src").mkdir()
+
+    class FakePyAnalysisConfig:
+        def __init__(self, **kwargs):
+            self.exclude_roots = kwargs.get("exclude_roots", [])
+            self.exclude_globs = kwargs.get("exclude_globs", [])
+            self.source_roots = kwargs.get("source_roots", [])
+            self.test_roots = kwargs.get("test_roots", [])
+            self.generated_roots = kwargs.get("generated_roots", [])
+            self.vendor_roots = kwargs.get("vendor_roots", [])
+
+    monkeypatch.setattr(
+        lorekeeper_adapter.lorekeeper,
+        "PyAnalysisConfig",
+        FakePyAnalysisConfig,
+    )
+
+    config = lorekeeper_adapter.build_analysis_config(
+        tmp_path,
+        policy=ReviewPolicy(
+            analysis_exclude_roots=["vendor"],
+            analysis_exclude_globs=["**/*.snap"],
+            source_root_candidates=["src"],
+            test_root_candidates=["tests"],
+        ),
+    )
+
+    assert config is not None
+    assert config.exclude_roots == ["vendor"]
+    assert config.exclude_globs == ["**/*.snap"]
+    assert config.source_roots == ["src"]
+    assert config.test_roots == ["tests"]
+    assert config.vendor_roots == ["vendor"]
+
+
+def test_build_analysis_config_uses_merged_policy_excludes(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "node_modules").mkdir()
+    (tmp_path / "build").mkdir()
+    (tmp_path / "tmp").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "src").mkdir()
+
+    class FakePyAnalysisConfig:
+        def __init__(self, **kwargs):
+            self.exclude_roots = kwargs.get("exclude_roots", [])
+            self.exclude_globs = kwargs.get("exclude_globs", [])
+            self.source_roots = kwargs.get("source_roots", [])
+            self.test_roots = kwargs.get("test_roots", [])
+            self.generated_roots = kwargs.get("generated_roots", [])
+            self.vendor_roots = kwargs.get("vendor_roots", [])
+
+    monkeypatch.setattr(
+        lorekeeper_adapter.lorekeeper,
+        "PyAnalysisConfig",
+        FakePyAnalysisConfig,
+    )
+
+    merged_policy = merge_policies(
+        builtin_default_policy(),
+        ReviewPolicy(
+            analysis_exclude_roots=["tmp", "build"],
+            analysis_exclude_globs=["**/*.snap"],
+        ),
+    )
+
+    config = lorekeeper_adapter.build_analysis_config(
+        tmp_path,
+        policy=merged_policy,
+    )
+
+    assert config is not None
+    assert config.exclude_roots == ["node_modules", "build", "tmp"]
+    assert config.exclude_globs == ["**/*.snap"]
+    assert config.generated_roots == ["build"]
+    assert config.vendor_roots == ["node_modules"]
+
+
+def test_build_analysis_config_supports_nonstandard_root_candidates(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "packages").mkdir()
+    (tmp_path / "spec").mkdir()
+
+    class FakePyAnalysisConfig:
+        def __init__(self, **kwargs):
+            self.source_roots = kwargs.get("source_roots", [])
+            self.test_roots = kwargs.get("test_roots", [])
+
+    monkeypatch.setattr(
+        lorekeeper_adapter.lorekeeper,
+        "PyAnalysisConfig",
+        FakePyAnalysisConfig,
+    )
+
+    config = lorekeeper_adapter.build_analysis_config(
+        tmp_path,
+        policy=ReviewPolicy(
+            source_root_candidates=["packages"],
+            test_root_candidates=["spec"],
+        ),
+    )
+
+    assert config is not None
+    assert config.source_roots == ["packages"]
+    assert config.test_roots == ["spec"]

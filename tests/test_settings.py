@@ -55,15 +55,17 @@ def test_bloom_settings_reads_provider_specific_env(monkeypatch) -> None:
 def test_bloom_settings_reads_top_level_env(monkeypatch) -> None:
     monkeypatch.setenv("BLOOM_DEFAULT_LLM", "gemini:gemini-2.5-flash")
     monkeypatch.setenv("BLOOM_INCLUDE_LOCKFILES", "true")
-    monkeypatch.setenv("BLOOM_REPO_AWARE_ANALYSIS_CONFIG", "false")
     monkeypatch.setenv("BLOOM_JSON_OUT", "custom-review.json")
+    monkeypatch.setenv("BLOOM_SOURCE_ROOT_CANDIDATES", '["services"]')
+    monkeypatch.setenv("BLOOM_TEST_ROOT_CANDIDATES", '["spec"]')
 
     settings = BloomSettings()
 
     assert settings.default_llm == LlmTarget(provider="gemini", model="gemini-2.5-flash")
     assert settings.include_lockfiles is True
-    assert settings.repo_aware_analysis_config is False
     assert settings.json_out == "custom-review.json"
+    assert settings.source_root_candidates == ["services"]
+    assert settings.test_root_candidates == ["spec"]
 
 
 def test_bloom_settings_builds_variant_provider_configs() -> None:
@@ -113,3 +115,26 @@ def test_load_settings_reads_environment_fresh_each_time(monkeypatch) -> None:
     assert first.json_out == "first.json"
     assert second.json_out == "second.json"
     assert first != second
+
+
+def test_bloom_settings_builds_review_policy_with_settings_overlays() -> None:
+    settings = BloomSettings(
+        settings_rules=[
+            {"match_type": "glob", "pattern": "services/**", "role": "service_layer"},
+        ],
+        analysis_exclude_roots=["tmp", "coverage"],
+        analysis_exclude_globs=["**/*.snap"],
+        source_root_candidates=["services"],
+        test_root_candidates=["spec"],
+    )
+
+    policy = settings.to_review_policy()
+
+    assert [rule.role for rule in policy.settings_rules] == ["service_layer"]
+    assert "coverage" in policy.analysis_exclude_roots
+    assert policy.analysis_exclude_roots[-1] == "tmp"
+    assert policy.analysis_exclude_globs == ["**/*.snap"]
+    assert policy.source_root_candidates[:3] == ["src", "app", "lib"]
+    assert policy.source_root_candidates[-1] == "services"
+    assert policy.test_root_candidates == ["tests", "test", "spec"]
+    assert policy.builtin_rules

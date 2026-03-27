@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from bloom.models import SemanticChange
+from bloom.models import FileRole, SemanticChange
+from bloom.roles import PACKAGE_BOUNDARY, TEST_SUPPORT
 
 
 def is_probable_test_path(path: str) -> bool:
@@ -76,12 +77,20 @@ def _is_package_boundary_filename(filename: str) -> bool:
     }
 
 
+def _is_test_file(path: str, file_role: FileRole | None = None) -> bool:
+    if file_role is not None:
+        return file_role == TEST_SUPPORT
+    return is_probable_test_path(path)
+
+
 def base_structural_facts(
     path: str,
     dependencies: list[str],
     dependents: list[str],
     component_score: int | None,
     component_size: int | None,
+    *,
+    file_role: FileRole | None = None,
 ) -> dict[str, object]:
     """Compute generic structural facts.
 
@@ -89,7 +98,7 @@ def base_structural_facts(
     properties that can be used as weak amplifiers, not primary evidence.
     """
     filename = _filename(path)
-    is_test = is_probable_test_path(path)
+    is_test = _is_test_file(path, file_role=file_role)
 
     return {
         "path": path,
@@ -105,7 +114,7 @@ def base_structural_facts(
         "high_component_score": bool(component_score is not None and component_score >= 6),
         "entrypoint": _is_entrypoint_filename(filename),
         "configuration": _is_configuration_filename(filename),
-        "package_boundary": _is_package_boundary_filename(filename),
+        PACKAGE_BOUNDARY: _is_package_boundary_filename(filename),
         "is_test_file": is_test,
     }
 
@@ -133,7 +142,7 @@ def risk_flags(facts: dict[str, object]) -> list[str]:
     if facts["high_component_score"]:
         flags.append("high_component_score")
     if facts["package_boundary"]:
-        flags.append("package_boundary")
+        flags.append(PACKAGE_BOUNDARY)
     if facts["is_test_file"]:
         flags.append("test_file")
 
@@ -146,6 +155,8 @@ def risk_score_and_reasoning(
     dependents: list[str],
     component_score: int | None,
     component_size: int | None,
+    *,
+    file_role: FileRole | None = None,
 ) -> tuple[int, list[str], list[str]]:
     """Compute a structural risk score.
 
@@ -162,6 +173,7 @@ def risk_score_and_reasoning(
         dependents,
         component_score,
         component_size,
+        file_role=file_role,
     )
     flags = risk_flags(facts)
 
@@ -355,6 +367,8 @@ def review_focus_score(
     component_score: int | None,
     component_size: int | None,
     patch: str | None,
+    *,
+    file_role: FileRole | None = None,
 ) -> tuple[int, list[str]]:
     """Compute review focus based primarily on semantic evidence.
 
@@ -372,6 +386,7 @@ def review_focus_score(
         dependents,
         component_score,
         component_size,
+        file_role=file_role,
     )
 
     has_any_semantic_change = bool(semantic_changes)

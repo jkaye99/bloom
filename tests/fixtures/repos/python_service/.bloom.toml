@@ -1,0 +1,12 @@
+analysis_exclude_roots = ["tmp"]
+analysis_exclude_globs = ["**/*.service.snap"]
+source_root_candidates = ["src"]
+test_root_candidates = ["tests"]
+
+[[repo_rules]]
+match_type = "glob"
+pattern = "src/**"
+role = "service_source"
+
+[exact_path_overrides]
+"src/service.py" = "runtime_orchestration"

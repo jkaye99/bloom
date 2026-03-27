@@ -1,40 +1,14 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
-try:
-    import lorekeeper  # type: ignore
-except ModuleNotFoundError:  # pragma: no cover - exercised in tests via monkeypatch
-    lorekeeper = SimpleNamespace()
+import lorekeeper  # type: ignore
 from pydantic import ValidationError
 
+from bloom.policy import ReviewPolicy
+from bloom.policy_lorekeeper import review_policy_to_lorekeeper_config
 from bloom.schema import BloomModel
-
-
-_COMMON_EXCLUDE_ROOTS = (
-    "node_modules",
-    "dist",
-    "build",
-    "target",
-    "vendor",
-    "third_party",
-    ".venv",
-    "venv",
-    ".next",
-    "coverage",
-    ".pytest_cache",
-    "__pycache__",
-    "generated",
-    "gen",
-    "out",
-)
-
-_GENERATED_ROOTS = {"dist", "build", "target", ".next", "generated", "gen", "out"}
-_VENDOR_ROOTS = {"node_modules", "vendor", "third_party"}
-_TEST_ROOT_CANDIDATES = ("tests", "test")
-_SOURCE_ROOT_CANDIDATES = ("src", "app", "lib", "bloom")
 
 
 class GatherDiagnostic(BloomModel):
@@ -87,17 +61,6 @@ def _normalize_paths(paths: list[str]) -> list[str]:
     return normalized
 
 
-def _existing_dir_names(repo_root: Path, names: tuple[str, ...] | list[str]) -> list[str]:
-    existing: list[str] = []
-
-    for name in names:
-        path = repo_root / name
-        if path.exists() and path.is_dir():
-            existing.append(name)
-
-    return existing
-
-
 def _normalize_gather_result(raw: Any) -> GatherResult:
     return GatherResult.from_raw(raw)
 
@@ -114,26 +77,24 @@ def _normalize_ranked_components(raw_components: list[Any]) -> list[RankedCompon
     return components
 
 
-def build_analysis_config(repo_root: Path, *, enabled: bool = True) -> Any | None:
-    if not enabled:
-        return None
+def build_analysis_config(
+    repo_root: Path,
+    *,
+    policy: ReviewPolicy | None = None,
+) -> Any | None:
+    if policy is None:
+        raise ValueError(
+            "build_analysis_config() requires an explicit ReviewPolicy."
+        )
 
     config_cls = getattr(lorekeeper, "PyAnalysisConfig", None)
     if config_cls is None:
         return None
 
-    exclude_roots = _existing_dir_names(repo_root, list(_COMMON_EXCLUDE_ROOTS))
-    source_roots = _existing_dir_names(repo_root, list(_SOURCE_ROOT_CANDIDATES))
-    test_roots = _existing_dir_names(repo_root, list(_TEST_ROOT_CANDIDATES))
-    generated_roots = [root for root in exclude_roots if root in _GENERATED_ROOTS]
-    vendor_roots = [root for root in exclude_roots if root in _VENDOR_ROOTS]
-
-    return config_cls(
-        exclude_roots=exclude_roots,
-        source_roots=source_roots,
-        test_roots=test_roots,
-        generated_roots=generated_roots,
-        vendor_roots=vendor_roots,
+    return review_policy_to_lorekeeper_config(
+        repo_root,
+        policy,
+        config_cls=config_cls,
     )
 
 

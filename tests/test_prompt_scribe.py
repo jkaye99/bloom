@@ -197,6 +197,10 @@ def test_scribe_output_schema_has_expected_contract_shape() -> None:
     ]
     assert finding_schema["properties"]["severity"]["enum"] == ["low", "medium", "high"]
     assert finding_schema["properties"]["confidence"]["enum"] == ["low", "medium", "high"]
+    assert finding_schema["properties"]["change_origin"]["enum"] == ["committed", "staged", "unstaged"]
+
+    missing_test_schema = _resolve_ref(SCRIBE_OUTPUT_SCHEMA, properties["missing_tests"]["items"])
+    assert missing_test_schema["properties"]["change_origin"]["enum"] == ["committed", "staged", "unstaged"]
 
 
 def test_build_scribe_prompt_has_expected_sections() -> None:

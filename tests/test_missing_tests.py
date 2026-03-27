@@ -73,3 +73,60 @@ def test_synthesize_missing_tests_keeps_behavioral_runtime_change_without_relate
 
     assert len(result) == 1
     assert result[0].file == "bloom/app.py"
+
+
+def test_synthesize_missing_tests_ignores_unknown_custom_role_gracefully() -> None:
+    impact = FileImpact(
+        path="src/serve/handler.py",
+        change_origin="committed",
+        file_role="serving_layer",
+        change_kind="behavior_update",
+        is_behavioral=True,
+        behavior_reasons=["Changed file sits on a custom serving boundary."],
+        review_focus_score=7,
+        risk_score=5,
+        semantic_changes=[
+            SemanticChange(
+                kind="item_added",
+                item_kind="Function",
+                item_name="handle_request",
+                detail="New function added.",
+            )
+        ],
+    )
+
+    result = synthesize_missing_tests(make_packet([impact]), [])
+
+    assert result == []
+
+
+def test_synthesize_missing_tests_respects_change_origin_specific_related_tests() -> None:
+    impacts = [
+        FileImpact(
+            path="src/app.py",
+            change_origin="committed",
+            file_role="general_source",
+            change_kind="behavior_update",
+            is_behavioral=True,
+            related_changed_tests=["tests/test_app.py"],
+            behavior_reasons=["Committed change has test coverage."],
+            review_focus_score=8,
+            risk_score=6,
+        ),
+        FileImpact(
+            path="src/app.py",
+            change_origin="unstaged",
+            file_role="general_source",
+            change_kind="behavior_update",
+            is_behavioral=True,
+            behavior_reasons=["Unstaged change lacks tests."],
+            review_focus_score=7,
+            risk_score=5,
+        ),
+    ]
+
+    result = synthesize_missing_tests(make_packet(impacts), [])
+
+    assert len(result) == 1
+    assert result[0].file == "src/app.py"
+    assert result[0].change_origin == "unstaged"

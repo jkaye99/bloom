@@ -10,6 +10,7 @@ from bloom.analysis.scoring import (
     risk_score_and_reasoning,
 )
 from bloom.models import SemanticChange
+from bloom.roles import TEST_SUPPORT
 
 
 # ── generic path-role detection ───────────────────────────────────────────────
@@ -611,3 +612,43 @@ def test_review_focus_score_real_signature_change_still_scores_four() -> None:
     assert score == 4
     assert "Signature changed." in reasons
     assert "Annotation-only signature change." not in reasons
+
+
+def test_base_structural_facts_uses_policy_test_role_when_provided() -> None:
+    facts = base_structural_facts(
+        path="src/handlers/request.py",
+        dependencies=[],
+        dependents=["x", "y", "z"],
+        component_score=7,
+        component_size=1,
+        file_role=TEST_SUPPORT,
+    )
+
+    assert facts["is_test_file"] is True
+
+
+def test_review_focus_score_applies_test_penalty_for_policy_classified_test_support() -> None:
+    changes = [
+        SemanticChange(
+            kind="signature_changed",
+            item_kind="Function",
+            item_name="request_case",
+            detail="Signature changed.",
+            old_value="def request_case(): ...",
+            new_value="def request_case(config): ...",
+        )
+    ]
+
+    score, reasons = review_focus_score(
+        path="qa/request_case.py",
+        semantic_changes=changes,
+        dependencies=[],
+        dependents=[],
+        component_score=1,
+        component_size=1,
+        patch=None,
+        file_role=TEST_SUPPORT,
+    )
+
+    assert score == 3
+    assert "Test/supporting file; source changes usually deserve review first." in reasons

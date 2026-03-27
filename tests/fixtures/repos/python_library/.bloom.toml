@@ -1,0 +1,12 @@
+analysis_exclude_roots = ["examples"]
+analysis_exclude_globs = ["**/*.golden"]
+source_root_candidates = ["lib"]
+test_root_candidates = ["test"]
+
+[[repo_rules]]
+match_type = "glob"
+pattern = "lib/**"
+role = "library_source"
+
+[exact_path_overrides]
+"lib/module.py" = "core_contract"

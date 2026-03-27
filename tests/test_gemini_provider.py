@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import pytest
 
-from bloom.providers.errors import ProviderResponseError
+from bloom.providers.errors import (
+    ProviderConfigError,
+    ProviderRateLimitError,
+    ProviderRequestError,
+    ProviderResponseError,
+)
 
 
 class _FakeConfig:
@@ -27,7 +32,10 @@ class _FakeModels:
                 "config": config,
             }
         )
-        return self._responses.pop(0)
+        response = self._responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
 
 
 class _FakeClient:
@@ -207,3 +215,59 @@ def test_generate_json_raises_when_repair_also_fails(
             system_prompt="system prompt",
             user_prompt="user prompt",
         )
+
+
+class _FakeAuthError(Exception):
+    pass
+
+
+class _FakeRateLimitError(Exception):
+    pass
+
+
+class _FakeInvalidArgumentError(Exception):
+    pass
+
+
+class _FakeConnectionError(ConnectionError):
+    pass
+
+
+def test_generate_text_maps_auth_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = _make_provider(
+        monkeypatch,
+        responses=[_FakeAuthError("bad api key")],
+    )
+
+    with pytest.raises(ProviderConfigError, match="Authentication failed"):
+        provider.generate_text(system_prompt="system prompt", user_prompt="user prompt")
+
+
+def test_generate_text_maps_rate_limit_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = _make_provider(
+        monkeypatch,
+        responses=[_FakeRateLimitError("quota exceeded")],
+    )
+
+    with pytest.raises(ProviderRateLimitError, match="quota exceeded"):
+        provider.generate_text(system_prompt="system prompt", user_prompt="user prompt")
+
+
+def test_generate_text_maps_invalid_argument_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = _make_provider(
+        monkeypatch,
+        responses=[_FakeInvalidArgumentError("bad request")],
+    )
+
+    with pytest.raises(ProviderRequestError, match="Gemini request failed: bad request"):
+        provider.generate_text(system_prompt="system prompt", user_prompt="user prompt")
+
+
+def test_generate_text_maps_connection_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = _make_provider(
+        monkeypatch,
+        responses=[_FakeConnectionError("network down")],
+    )
+
+    with pytest.raises(ProviderConfigError, match="Could not connect to Gemini"):
+        provider.generate_text(system_prompt="system prompt", user_prompt="user prompt")

@@ -26,6 +26,7 @@ def to_markdown(result: ReviewResult) -> str:
                 severity_order.get(f.severity.lower(), 99),
                 f.category.lower(),
                 f.file,
+                f.change_origin,
                 f.title,
             ),
         )
@@ -38,7 +39,7 @@ def to_markdown(result: ReviewResult) -> str:
                 lines.append(f"### {severity.capitalize()}")
                 lines.append("")
 
-            lines.append(f"#### `{finding.file}` — {finding.title}")
+            lines.append(f"#### `{finding.file}` [{finding.change_origin}] — {finding.title}")
             lines.append("")
             lines.append(f"**Category:** {finding.category}")
             lines.append("")
@@ -55,7 +56,7 @@ def to_markdown(result: ReviewResult) -> str:
         lines.append("## Missing Tests")
         lines.append("")
         for item in result.missing_tests:
-            lines.append(f"- `{item.file}` — {item.reason}")
+            lines.append(f"- `{item.file}` [{item.change_origin}] — {item.reason}")
         lines.append("")
 
     if result.architectural_notes:

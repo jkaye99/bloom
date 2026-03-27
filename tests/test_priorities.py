@@ -367,3 +367,52 @@ def test_ordered_priority_entries_large_refactor_supplements_overcompressed_scou
         ("analysis.py", "committed"),
         ("test_runtime.py", "committed"),
     ]
+
+
+def test_ordered_priority_entries_handles_custom_roles_in_large_refactor() -> None:
+    packet = make_packet(
+        [
+            FileImpact(
+                path="src/ingest/parse.py",
+                change_origin="committed",
+                file_role="ingestion_layer",
+                cluster_id="cluster:ingest",
+                review_focus_score=9,
+                risk_score=2,
+            ),
+            FileImpact(
+                path="src/serve/handler.py",
+                change_origin="committed",
+                file_role="serving_layer",
+                cluster_id="cluster:serve",
+                review_focus_score=8,
+                risk_score=3,
+            ),
+            FileImpact(
+                path="src/bootstrap.py",
+                change_origin="committed",
+                file_role="runtime_orchestration",
+                cluster_id="cluster:bootstrap",
+                review_focus_score=7,
+                risk_score=5,
+            ),
+        ],
+        triage_mode="large_refactor",
+        large_refactor=LargeRefactorTriage(
+            enabled=True,
+            changed_file_count=3,
+            distinct_role_count=3,
+            distinct_cluster_count=3,
+            behavioral_file_count=1,
+            role_buckets_touched=["ingestion_layer", "serving_layer", "runtime_orchestration"],
+            representative_roles=["runtime_orchestration"],
+            reasons=["fixture"],
+        ),
+    )
+
+    scout = ScoutResult(summary="Scout summary", priority_files=[])
+    priorities = ordered_priority_entries(packet, scout)
+
+    assert priorities[0] == ("src/bootstrap.py", "committed")
+    assert ("src/ingest/parse.py", "committed") in priorities
+    assert ("src/serve/handler.py", "committed") in priorities

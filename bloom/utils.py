@@ -1,21 +1,31 @@
 from __future__ import annotations
 
 from collections.abc import Hashable, Iterable
-from typing import TypeVar
+from typing import TypeAlias, TypeVar
 
-from .models import FileImpact, FileRole
+from .models import ChangeOrigin, FileImpact, FileRole, MissingTest, ReviewFinding
+from .roles import (
+    ANALYSIS_BOUNDARY,
+    CORE_CONTRACT,
+    PERSISTENCE,
+    PROVIDER_BEHAVIOR,
+    RUNTIME_ORCHESTRATION,
+    SETTINGS_CONFIGURATION,
+    TEST_SUPPORT,
+)
 
 
 T = TypeVar("T", bound=Hashable)
+ImpactEntryKey: TypeAlias = tuple[str, ChangeOrigin]
 
 LARGE_REFACTOR_REPRESENTATIVE_ROLES: tuple[FileRole, ...] = (
-    "core_contract",
-    "runtime_orchestration",
-    "provider_behavior",
-    "settings_configuration",
-    "persistence",
-    "analysis_boundary",
-    "test_support",
+    CORE_CONTRACT,
+    RUNTIME_ORCHESTRATION,
+    PROVIDER_BEHAVIOR,
+    SETTINGS_CONFIGURATION,
+    PERSISTENCE,
+    ANALYSIS_BOUNDARY,
+    TEST_SUPPORT,
 )
 
 
@@ -40,8 +50,26 @@ def impact_sort_key(impact: FileImpact) -> tuple[int, int, int, str, str]:
     )
 
 
-def group_impacts_by_path(impacts: Iterable[FileImpact]) -> dict[str, list[FileImpact]]:
-    grouped: dict[str, list[FileImpact]] = {}
+def make_entry_key(path: str, change_origin: ChangeOrigin) -> ImpactEntryKey:
+    return (path, change_origin)
+
+
+def impact_entry_key(impact: FileImpact) -> ImpactEntryKey:
+    return make_entry_key(impact.path, impact.change_origin)
+
+
+def finding_entry_key(finding: ReviewFinding) -> ImpactEntryKey:
+    return make_entry_key(finding.file, finding.change_origin)
+
+
+def missing_test_entry_key(item: MissingTest) -> ImpactEntryKey:
+    return make_entry_key(item.file, item.change_origin)
+
+
+def group_impacts_by_entry(
+    impacts: Iterable[FileImpact],
+) -> dict[ImpactEntryKey, list[FileImpact]]:
+    grouped: dict[ImpactEntryKey, list[FileImpact]] = {}
     for impact in impacts:
-        grouped.setdefault(impact.path, []).append(impact)
+        grouped.setdefault(impact_entry_key(impact), []).append(impact)
     return grouped
