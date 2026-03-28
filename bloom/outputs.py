@@ -87,6 +87,7 @@ def print_summary(
     print(f"Mode: {run.mode}")
     print(f"Packet profile: {run.packet.packet_profile}")
     print(f"Base: {run.base_ref}")
+    print(f"Head: {run.head_ref}")
     print(f"Merge base: {run.merge_base}")
     print(f"Origins: {origin_summary}")
     print(f"Changed file entries: {len(run.changed_files)}")

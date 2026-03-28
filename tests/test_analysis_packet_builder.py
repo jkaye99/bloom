@@ -260,7 +260,16 @@ def test_build_review_packet_constructs_impacts_neighbors_and_summary(
         fake_risk_score_and_reasoning,
     )
 
-    def fake_semantic_changes(repo_root: Path, merge_base: str, changed: ChangedFile):
+    semantic_calls: list[tuple[Path, str, ChangedFile, str]] = []
+
+    def fake_semantic_changes(
+        repo_root: Path,
+        merge_base: str,
+        changed: ChangedFile,
+        *,
+        head_ref: str = "HEAD",
+    ):
+        semantic_calls.append((repo_root, merge_base, changed, head_ref))
         if changed.path == "bloom/app.py":
             return [SemanticChange(kind="signature_changed", item_kind="Function", item_name="run_review_job", detail="changed")]
         return [SemanticChange(kind="path_changed", item_kind="file", item_name=changed.path, detail="renamed")]
@@ -279,10 +288,16 @@ def test_build_review_packet_constructs_impacts_neighbors_and_summary(
         base_ref="main",
         merge_base="abc123",
         changed_files=changed_files,
+        head_ref="feature/stacked",
         review_mode="all",
         architectural_memory={"runs": 2},
         policy=builtin_default_policy(),
     )
+
+    assert semantic_calls == [
+        (tmp_path, "abc123", changed_files[0], "feature/stacked"),
+        (tmp_path, "abc123", changed_files[1], "feature/stacked"),
+    ]
 
     assert packet.repo_root == str(tmp_path)
     assert packet.base_ref == "main"
@@ -405,7 +420,7 @@ def test_build_review_packet_falls_back_to_empty_dependency_lists_on_graph_error
         "risk_score_and_reasoning",
         lambda path, deps, dependents, comp_score, comp_size, *, file_role=None: (0, [], []),
     )
-    monkeypatch.setattr(packet_builder_module, "semantic_changes", lambda repo_root, merge_base, changed: [])
+    monkeypatch.setattr(packet_builder_module, "semantic_changes", lambda repo_root, merge_base, changed, *, head_ref="HEAD": [])
     monkeypatch.setattr(
         packet_builder_module,
         "review_focus_score",
@@ -467,7 +482,7 @@ def test_build_review_packet_limits_neighbors_to_max_neighbors(
         "risk_score_and_reasoning",
         lambda path, deps, dependents, comp_score, comp_size, *, file_role=None: (1, [f"risk:{path}"], [f"flag:{path}"]),
     )
-    monkeypatch.setattr(packet_builder_module, "semantic_changes", lambda repo_root, merge_base, changed: [])
+    monkeypatch.setattr(packet_builder_module, "semantic_changes", lambda repo_root, merge_base, changed, *, head_ref="HEAD": [])
     monkeypatch.setattr(
         packet_builder_module,
         "review_focus_score",
@@ -588,7 +603,7 @@ def test_build_review_packet_notes_co_updated_dependents_and_dependencies(
     monkeypatch.setattr(
         packet_builder_module,
         "semantic_changes",
-        lambda repo_root, merge_base, changed: [],
+        lambda repo_root, merge_base, changed, *, head_ref="HEAD": [],
     )
     monkeypatch.setattr(
         packet_builder_module,
@@ -709,7 +724,7 @@ def test_build_review_packet_adds_annotation_only_note_when_all_changes_are_anno
     monkeypatch.setattr(
         packet_builder_module,
         "semantic_changes",
-        lambda repo_root, merge_base, changed: [
+        lambda repo_root, merge_base, changed, *, head_ref="HEAD": [
             SemanticChange(
                 kind="signature_changed",
                 item_kind="Function",
@@ -776,7 +791,7 @@ def test_build_review_packet_does_not_add_annotation_only_note_for_real_changes(
     monkeypatch.setattr(
         packet_builder_module,
         "semantic_changes",
-        lambda repo_root, merge_base, changed: [
+        lambda repo_root, merge_base, changed, *, head_ref="HEAD": [
             SemanticChange(
                 kind="signature_changed",
                 item_kind="Function",
@@ -845,7 +860,7 @@ def test_build_review_packet_enables_large_refactor_triage_when_breadth_signals_
     monkeypatch.setattr(
         packet_builder_module,
         "semantic_changes",
-        lambda repo_root, merge_base, changed_file: [],
+        lambda repo_root, merge_base, changed_file, *, head_ref="HEAD": [],
     )
     monkeypatch.setattr(
         packet_builder_module,
@@ -951,7 +966,7 @@ def test_build_review_packet_uses_policy_for_role_classification(
         "_gather_rendered_context",
         lambda repo_root, paths: {path: (None, None, [], "unavailable") for path in paths},
     )
-    monkeypatch.setattr(packet_builder_module, "semantic_changes", lambda repo_root, merge_base, changed_file: [])
+    monkeypatch.setattr(packet_builder_module, "semantic_changes", lambda repo_root, merge_base, changed_file, *, head_ref="HEAD": [])
     monkeypatch.setattr(
         packet_builder_module,
         "review_focus_score",

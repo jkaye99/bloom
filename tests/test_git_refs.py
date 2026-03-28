@@ -281,3 +281,18 @@ def test_get_merge_base_delegates_to_run_git(monkeypatch: pytest.MonkeyPatch, tm
     result = get_merge_base(tmp_path, "main")
 
     assert result == "abc123"
+
+
+def test_get_merge_base_uses_explicit_head_ref(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import bloom.git_tools.refs as refs_module
+
+    def fake_run_git(repo_root: Path, *args: str) -> str:
+        assert repo_root == tmp_path
+        assert args == ("merge-base", "feature/stacked", "main")
+        return "def456"
+
+    monkeypatch.setattr(refs_module, "run_git", fake_run_git)
+
+    result = get_merge_base(tmp_path, "main", head_ref="feature/stacked")
+
+    assert result == "def456"

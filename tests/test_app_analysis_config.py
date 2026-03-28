@@ -48,7 +48,11 @@ def test_run_review_job_builds_and_passes_analysis_config_by_default(
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "main")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
-    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref: "mbase")
+    monkeypatch.setattr(
+        app_module,
+        "get_merge_base",
+        lambda repo_root, base_ref, *, head_ref="HEAD": "mbase",
+    )
     monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: changed_files)
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})

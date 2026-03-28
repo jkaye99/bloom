@@ -28,11 +28,19 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--base",
         default=None,
-        help="Base branch or ref. If omitted, detect automatically when needed.",
+        help=(
+            "Base branch or ref. Required for --mode ref. "
+            "If omitted, detect automatically when needed."
+        ),
+    )
+    parser.add_argument(
+        "--head",
+        default="HEAD",
+        help="Head branch or ref to review against --base. Default: HEAD",
     )
     parser.add_argument(
         "--mode",
-        choices=["branch", "staged", "unstaged", "all"],
+        choices=["branch", "ref", "staged", "unstaged", "all"],
         default="all",
         help="Which change set to review",
     )
@@ -123,6 +131,7 @@ def main(argv: list[str] | None = None) -> None:
         run = run_review_job(
             repo=args.repo,
             base=args.base,
+            head=args.head,
             mode=args.mode,
             llms=llms,
             include_lockfiles=args.include_lockfiles,

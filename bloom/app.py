@@ -38,6 +38,7 @@ class ReviewRun:
     branch: str
     mode: str
     base_ref: str
+    head_ref: str
     merge_base: str
     changed_files: list[ChangedFile]
     memory_runs_before: int
@@ -65,6 +66,7 @@ def run_review_job(
     *,
     repo: str | Path = ".",
     base: str | None = None,
+    head: str | None = None,
     mode: str = "all",
     llms: ReviewLlmTargets | None = None,
     include_lockfiles: bool | None = None,
@@ -95,9 +97,12 @@ def run_review_job(
 
     repo_root = discover_repo_root(Path(repo))
     branch = current_branch(repo_root)
+    head_ref = head or "HEAD"
 
     if base is not None:
         base_ref = base
+    elif mode == "ref":
+        raise SystemExit("A base branch is required for ref review mode.")
     else:
         try:
             base_ref = detect_base_ref(repo_root)
@@ -107,10 +112,10 @@ def run_review_job(
             else:
                 raise
 
-    if mode in ("branch", "all"):
+    if mode in ("branch", "ref", "all"):
         if base_ref == "(not used)":
-            raise SystemExit("A base branch is required for branch/all review modes.")
-        merge_base = get_merge_base(repo_root, base_ref)
+            raise SystemExit("A base branch is required for branch/ref/all review modes.")
+        merge_base = get_merge_base(repo_root, base_ref, head_ref=head_ref)
     else:
         merge_base = "(not used)"
 
@@ -118,6 +123,7 @@ def run_review_job(
         repo_root,
         mode=mode,
         base_ref=base_ref if base_ref != "(not used)" else "main",
+        head_ref=head_ref,
         include_lockfiles=resolved_include_lockfiles,
     )
 
@@ -140,6 +146,7 @@ def run_review_job(
         base_ref=base_ref,
         merge_base=merge_base,
         changed_files=changed_files,
+        head_ref=head_ref,
         review_mode=mode,
         packet_profile=resolved_packet_profile,
         architectural_memory=memory_summary,
@@ -173,6 +180,7 @@ def run_review_job(
         branch=branch,
         mode=mode,
         base_ref=base_ref,
+        head_ref=head_ref,
         merge_base=merge_base,
         changed_files=changed_files,
         memory_runs_before=memory_runs_before,

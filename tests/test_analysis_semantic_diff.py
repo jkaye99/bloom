@@ -111,13 +111,18 @@ def test_content_before_after_for_committed_change(monkeypatch: pytest.MonkeyPat
         assert repo_root == tmp_path
         if spec == "mergebase123:old.py":
             return "before"
-        if spec == "HEAD:new.py":
+        if spec == "feature/stacked:new.py":
             return "after"
         raise AssertionError(spec)
 
     monkeypatch.setattr(semantic_diff_module, "git_show", fake_git_show)
 
-    before, after = content_before_after(tmp_path, "mergebase123", changed)
+    before, after = content_before_after(
+        tmp_path,
+        "mergebase123",
+        changed,
+        head_ref="feature/stacked",
+    )
 
     assert before == "before"
     assert after == "after"
@@ -743,7 +748,7 @@ def test_semantic_changes_includes_path_change_and_diff_results(
     monkeypatch.setattr(
         semantic_diff_module,
         "content_before_after",
-        lambda repo_root, merge_base, changed: ("before", "after"),
+        lambda repo_root, merge_base, changed, *, head_ref="HEAD": ("before", "after"),
     )
 
     before_skel = FakeSkeleton(
@@ -779,7 +784,7 @@ def test_semantic_changes_includes_path_change_and_diff_results(
         fake_safe_skeleton_from_content,
     )
 
-    changes = semantic_changes(tmp_path, "mergebase123", changed)
+    changes = semantic_changes(tmp_path, "mergebase123", changed, head_ref="feature/stacked")
 
     assert calls == [("old.py", "before"), ("new.py", "after")]
     assert changes[0] == SemanticChange(
@@ -792,3 +797,33 @@ def test_semantic_changes_includes_path_change_and_diff_results(
     )
     assert any(change.kind == "signature_changed" for change in changes[1:])
     assert not any(change.kind == "parameters_changed" for change in changes[1:])
+
+
+def test_semantic_changes_threads_head_ref_to_content_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.analysis.semantic_diff as semantic_diff_module
+
+    changed = ChangedFile(
+        path="bloom/app.py",
+        status="M",
+        change_origin="committed",
+    )
+
+    calls: list[tuple[Path, str, ChangedFile, str]] = []
+
+    def fake_content_before_after(repo_root: Path, merge_base: str, changed_file: ChangedFile, *, head_ref: str = "HEAD"):
+        calls.append((repo_root, merge_base, changed_file, head_ref))
+        return "before", "after"
+
+    monkeypatch.setattr(semantic_diff_module, "content_before_after", fake_content_before_after)
+    monkeypatch.setattr(
+        semantic_diff_module,
+        "safe_skeleton_from_content",
+        lambda path, content: FakeSkeleton([]),
+    )
+
+    semantic_changes(tmp_path, "mergebase123", changed, head_ref="feature/stacked")
+
+    assert calls == [(tmp_path, "mergebase123", changed, "feature/stacked")]
