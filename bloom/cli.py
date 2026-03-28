@@ -116,7 +116,12 @@ def main(argv: list[str] | None = None) -> None:
         default=settings.include_lockfiles,
         help="Include lockfiles like Cargo.lock in review input",
     )
-
+    parser.add_argument(
+        "--quiet",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Suppress live progress output.",
+    )
 
     args = parser.parse_args(argv)
 
@@ -137,6 +142,7 @@ def main(argv: list[str] | None = None) -> None:
             include_lockfiles=args.include_lockfiles,
             packet_profile=args.packet_profile,
             settings=settings,
+            quiet=args.quiet,
         )
     except ProviderError as exc:
         raise SystemExit(f"Provider error: {exc}") from exc

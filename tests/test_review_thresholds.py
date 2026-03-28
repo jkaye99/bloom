@@ -110,7 +110,7 @@ def test_run_review_pipeline_demotes_generic_migration_finding_to_architectural_
         ]
     )
 
-    final_result, _scout, _scholar = run_review_pipeline(
+    final_result, _scout, _scholar, stage_timings = run_review_pipeline(
         scout_provider=scout_provider,
         scholar_provider=scholar_provider,
         scribe_provider=scribe_provider,

@@ -29,8 +29,8 @@ def make_settings(**kwargs) -> BloomSettings:
     return BloomSettings(**kwargs)
 
 
-def _simple_pipeline(*, scout_provider, scholar_provider, scribe_provider, packet):
-    return object(), object(), object()
+def _simple_pipeline(*, scout_provider, scholar_provider, scribe_provider, packet, progress=None):
+    return object(), object(), object(), {"scout": 0.1, "scholar": 0.2, "scribe": 0.3}
 
 
 def test_run_review_job_builds_and_passes_analysis_config_by_default(

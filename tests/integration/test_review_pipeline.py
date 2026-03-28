@@ -167,7 +167,7 @@ def test_run_review_pipeline_orchestrates_three_stage_review(monkeypatch) -> Non
     monkeypatch.setattr(review_module, "build_scholar_prompt", fake_build_scholar_prompt)
     monkeypatch.setattr(review_module, "build_scribe_prompt", fake_build_scribe_prompt)
 
-    final_result, scout_result, scholar_result = run_review_pipeline(
+    final_result, scout_result, scholar_result, stage_timings = run_review_pipeline(
         scout_provider=scout_provider,
         scholar_provider=scholar_provider,
         scribe_provider=scribe_provider,
@@ -333,7 +333,7 @@ def test_run_review_pipeline_rewrites_missing_tests_from_packet_evidence() -> No
         }
     ])
 
-    final_result, _scout_result, _scholar_result = run_review_pipeline(
+    final_result, _scout_result, _scholar_result, stage_timings = run_review_pipeline(
         scout_provider=scout_provider,
         scholar_provider=scholar_provider,
         scribe_provider=scribe_provider,

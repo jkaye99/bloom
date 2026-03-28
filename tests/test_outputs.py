@@ -8,6 +8,7 @@ from bloom.models import (
     ChangedFile,
     FileImpact,
     LlmTarget,
+    ReviewArtifact,
     ReviewFinding,
     ReviewPacket,
     ReviewResult,
@@ -98,6 +99,7 @@ def make_run(*, repo_root: Path | None = None) -> SimpleNamespace:
         scout_target=LlmTarget(provider="gemini", model="gemini-3.1-flash-lite-preview"),
         scholar_target=LlmTarget(provider="gemini", model="gemini-3.1-flash-lite-preview"),
         scribe_target=LlmTarget(provider="gemini", model="gemini-3.1-flash-lite-preview"),
+        stage_timings={"scout": 0.8, "scholar": 6.2, "scribe": 3.1},
     )
 
 
@@ -124,6 +126,9 @@ def test_write_outputs_writes_model_backed_artifacts(tmp_path: Path) -> None:
     review_payload = json.loads(json_out.read_text(encoding="utf-8"))
     assert review_payload["summary"] == "review summary"
     assert review_payload["findings"][0]["title"] == "Issue"
+    assert review_payload["meta"]["stage_timings"] == {"scout": 0.8, "scholar": 6.2, "scribe": 3.1}
+    artifact = ReviewArtifact.model_validate(review_payload)
+    assert artifact.summary == "review summary"
 
     debug_payload = json.loads(debug_out.read_text(encoding="utf-8"))
     assert debug_payload == {
@@ -194,3 +199,7 @@ def test_print_summary_includes_head_ref(capsys) -> None:
     output = capsys.readouterr().out
     assert "Base: main" in output
     assert "Head: HEAD" in output
+    assert "Stage timings:" in output
+    assert "Scout: 0.8s" in output
+    assert "Scholar: 6.2s" in output
+    assert "Scribe: 3.1s" in output

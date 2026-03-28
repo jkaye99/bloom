@@ -31,8 +31,8 @@ def make_settings(**kwargs) -> BloomSettings:
     return BloomSettings(**kwargs)
 
 
-def _simple_pipeline(*, scout_provider, scholar_provider, scribe_provider, packet):
-    return object(), object(), object()
+def _simple_pipeline(*, scout_provider, scholar_provider, scribe_provider, packet, progress=None):
+    return object(), object(), object(), {"scout": 0.1, "scholar": 0.2, "scribe": 0.3}
 
 
 def test_run_review_job_success_with_explicit_base(
@@ -130,9 +130,10 @@ def test_run_review_job_success_with_explicit_base(
         fake_create_provider_for_target,
     )
 
-    def fake_run_review_pipeline(*, scout_provider, scholar_provider, scribe_provider, packet):
+    def fake_run_review_pipeline(*, scout_provider, scholar_provider, scribe_provider, packet, progress=None):
         assert packet is packet_obj
-        return result, scout_result, scholar_result
+        assert callable(progress)
+        return result, scout_result, scholar_result, {"scout": 0.1, "scholar": 0.2, "scribe": 0.3}
 
     packet_obj = packet
     monkeypatch.setattr(app_module, "run_review_pipeline", fake_run_review_pipeline)
@@ -169,6 +170,7 @@ def test_run_review_job_success_with_explicit_base(
     assert run.scout_result is scout_result
     assert run.scholar_result is scholar_result
     assert run.llms == llms
+    assert run.stage_timings == {"scout": 0.1, "scholar": 0.2, "scribe": 0.3}
     assert run.scout_target == scout_target
     assert run.scholar_target == scholar_target
     assert run.scribe_target == scribe_target
@@ -666,3 +668,51 @@ def test_run_review_job_threads_explicit_head_for_ref_mode(
     assert merge_base_calls == [(tmp_path, "main", "feature/stacked")]
     assert collect_calls == [(tmp_path, "ref", "main", "feature/stacked", settings.include_lockfiles)]
     assert packet_kwargs["head_ref"] == "feature/stacked"
+
+
+
+def test_run_review_job_forwards_quiet_to_progress_reporter(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.app as app_module
+
+    changed_files = [make_changed(path="bloom/app.py", patch="patch")]
+    packet = object()
+
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
+    monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
+    monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "main")
+    monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
+    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref, *, head_ref="HEAD": "mbase")
+    monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: changed_files)
+    monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
+    monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
+    monkeypatch.setattr(app_module, "build_review_packet", lambda **kwargs: packet)
+    monkeypatch.setattr(app_module, "create_provider_for_target", lambda target, settings=None: object())
+    monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
+    monkeypatch.setattr(app_module, "update_memory", lambda repo_root, state, packet_obj, result: None)
+
+    captured: dict[str, object] = {}
+
+    class _Reporter:
+        def __init__(self) -> None:
+            self.emit = lambda event: None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return None
+
+    def fake_build_progress_reporter(*, quiet: bool):
+        captured["quiet"] = quiet
+        return _Reporter()
+
+    monkeypatch.setattr(app_module, "build_progress_reporter", fake_build_progress_reporter)
+
+    run = app_module.run_review_job(repo=tmp_path, mode="branch", quiet=True)
+
+    assert captured["quiet"] is True
+    assert run.stage_timings == {"scout": 0.1, "scholar": 0.2, "scribe": 0.3}
