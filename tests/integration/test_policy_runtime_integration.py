@@ -53,7 +53,7 @@ def test_run_review_job_resolves_and_threads_repo_local_policy_for_fixture_repo(
     monkeypatch.setattr(
         app_module,
         "run_review_pipeline",
-        lambda **kwargs: (object(), object(), object()),
+        lambda **kwargs: (object(), object(), object(), {"scout": 0.1, "scholar": 0.2, "scribe": 0.3}),
     )
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})

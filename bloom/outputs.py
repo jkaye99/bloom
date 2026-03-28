@@ -3,11 +3,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .models import ReviewDebugArtifact, ReviewDebugModels
+from .models import (
+    ReviewArtifact,
+    ReviewDebugArtifact,
+    ReviewDebugModels,
+)
 from .reporter import to_markdown
 
 if TYPE_CHECKING:
     from .app import ReviewRun
+
+
+_STAGE_ORDER = ("scout", "scholar", "scribe")
 
 
 def _resolve_output_path(repo_root: Path, output_path: str | Path) -> Path:
@@ -15,6 +22,14 @@ def _resolve_output_path(repo_root: Path, output_path: str | Path) -> Path:
     if path.is_absolute():
         return path
     return repo_root / path
+
+
+def _build_review_json(run: ReviewRun) -> str:
+    review_artifact = ReviewArtifact.from_result(
+        run.result,
+        stage_timings=run.stage_timings,
+    )
+    return review_artifact.model_dump_json(indent=2)
 
 
 def write_outputs(
@@ -41,7 +56,7 @@ def write_outputs(
     )
 
     json_path.write_text(
-        run.result.model_dump_json(indent=2),
+        _build_review_json(run),
         encoding="utf-8",
     )
 
@@ -96,6 +111,16 @@ def print_summary(
     print(f"Scout:   {run.scout_target}")
     print(f"Scholar: {run.scholar_target}")
     print(f"Scribe:  {run.scribe_target}")
+
+    if run.stage_timings:
+        print()
+        print("Stage timings:")
+        for stage in _STAGE_ORDER:
+            timing = run.stage_timings.get(stage)
+            if timing is None:
+                continue
+            print(f"{stage.capitalize()}: {timing:.1f}s")
+
     print()
     print(f"Summary: {run.result.summary}")
     print(f"Overall risk: {run.result.overall_risk}")

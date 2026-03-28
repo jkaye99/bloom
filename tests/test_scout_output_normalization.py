@@ -91,7 +91,7 @@ def test_run_review_pipeline_ignores_extra_scout_priority_file_fields() -> None:
         }
     )
 
-    result, scout_result, scholar_result = run_review_pipeline(
+    result, scout_result, scholar_result, stage_timings = run_review_pipeline(
         scout_provider=scout_provider,
         scholar_provider=scholar_provider,
         scribe_provider=scribe_provider,

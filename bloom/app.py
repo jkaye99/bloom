@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .analysis.lorekeeper_adapter import build_analysis_config
@@ -26,6 +26,7 @@ from .models import (
     ScoutResult,
 )
 from .policy import ReviewPolicy, resolve_review_policy
+from .progress import build_progress_reporter
 from .providers.base import ReviewerProvider
 from .providers.factory import create_provider_for_target
 from .review import run_review_pipeline
@@ -48,6 +49,7 @@ class ReviewRun:
     scholar_result: ScholarResult
     llms: ReviewLlmTargets
     policy: ReviewPolicy
+    stage_timings: dict[str, float] = field(default_factory=dict)
 
     @property
     def scout_target(self) -> LlmTarget:
@@ -73,6 +75,7 @@ def run_review_job(
     packet_profile: PacketProfile | None = None,
     settings: BloomSettings | None = None,
     policy: ReviewPolicy | None = None,
+    quiet: bool = False,
 ) -> ReviewRun:
     """Run a full Bloom review job.
 
@@ -166,12 +169,14 @@ def run_review_job(
             provider_cache[target] = cached
         return cached
 
-    result, scout_result, scholar_result = run_review_pipeline(
-        scout_provider=provider_for(resolved_llms.scout),
-        scholar_provider=provider_for(resolved_llms.scholar),
-        scribe_provider=provider_for(resolved_llms.scribe),
-        packet=packet,
-    )
+    with build_progress_reporter(quiet=quiet) as reporter:
+        result, scout_result, scholar_result, stage_timings = run_review_pipeline(
+            scout_provider=provider_for(resolved_llms.scout),
+            scholar_provider=provider_for(resolved_llms.scholar),
+            scribe_provider=provider_for(resolved_llms.scribe),
+            packet=packet,
+            progress=reporter.emit,
+        )
 
     update_memory(repo_root, memory_state, packet, result)
 
@@ -190,4 +195,5 @@ def run_review_job(
         scholar_result=scholar_result,
         llms=resolved_llms,
         policy=resolved_policy,
+        stage_timings=stage_timings,
     )

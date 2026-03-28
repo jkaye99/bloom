@@ -289,6 +289,32 @@ class ReviewResult(StrictBloomModel):
     architectural_notes: list[str] = Field(default_factory=list)
 
 
+class ReviewArtifactMeta(StrictBloomModel):
+    stage_timings: dict[str, float] = Field(default_factory=dict)
+
+
+class ReviewArtifact(StrictBloomModel):
+    meta: ReviewArtifactMeta = Field(default_factory=ReviewArtifactMeta)
+    summary: str = ""
+    overall_risk: RiskLevel
+    findings: list[ReviewFinding] = Field(default_factory=list)
+    missing_tests: list[MissingTest] = Field(default_factory=list)
+    architectural_notes: list[str] = Field(default_factory=list)
+
+    @classmethod
+    def from_result(
+        cls,
+        result: ReviewResult,
+        *,
+        stage_timings: dict[str, float] | None = None,
+    ) -> "ReviewArtifact":
+        payload = result.model_dump()
+        return cls(
+            meta=ReviewArtifactMeta(stage_timings=dict(stage_timings or {})),
+            **payload,
+        )
+
+
 class ScoutPriority(StrictBloomModel):
     path: str
     change_origin: ChangeOrigin
