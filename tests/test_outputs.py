@@ -16,26 +16,34 @@ from bloom.models import (
     ScoutPriority,
     ScoutResult,
 )
-from bloom.outputs import write_outputs
+from bloom.outputs import print_summary, write_outputs
 
 
 def make_run(*, repo_root: Path | None = None) -> SimpleNamespace:
     resolved_repo_root = repo_root or Path("/tmp/repo-root")
+    changed_files = [
+        ChangedFile(
+            path="bloom/app.py",
+            status="M",
+            change_origin="committed",
+        )
+    ]
     return SimpleNamespace(
         repo_root=resolved_repo_root,
+        branch="feature/test",
+        mode="branch",
+        base_ref="main",
+        head_ref="HEAD",
+        merge_base="abc123",
+        changed_files=changed_files,
+        memory_runs_before=1,
         packet=ReviewPacket(
             repo_root=str(resolved_repo_root),
             base_ref="main",
             merge_base="abc123",
             review_mode="branch",
             architectural_memory={"runs": 1},
-            changed_files=[
-                ChangedFile(
-                    path="bloom/app.py",
-                    status="M",
-                    change_origin="committed",
-                )
-            ],
+            changed_files=changed_files,
             impacts=[
                 FileImpact(
                     path="bloom/app.py",
@@ -176,3 +184,13 @@ def test_write_outputs_resolves_relative_paths_from_repo_root(tmp_path: Path, mo
     assert (repo_root / "artifacts" / "review_packet.json").exists()
     assert (repo_root / "artifacts" / "review_llm_debug.json").exists()
     assert not (cwd / "artifacts" / "review.json").exists()
+
+
+def test_print_summary_includes_head_ref(capsys) -> None:
+    run = make_run()
+
+    print_summary(run)
+
+    output = capsys.readouterr().out
+    assert "Base: main" in output
+    assert "Head: HEAD" in output

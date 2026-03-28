@@ -8,13 +8,20 @@ from .parsing import parse_name_status
 from .refs import GitError, run_git
 
 
-def patch_for_origin(repo_root: Path, origin: str, base_ref: str, path: str) -> str:
+def patch_for_origin(
+    repo_root: Path,
+    origin: str,
+    base_ref: str,
+    path: str,
+    *,
+    head_ref: str = "HEAD",
+) -> str:
     if origin == "committed":
         return run_git(
             repo_root,
             "diff",
             "--unified=3",
-            f"{base_ref}...HEAD",
+            f"{base_ref}...{head_ref}",
             "--",
             path,
         )
@@ -41,7 +48,13 @@ def patch_for_origin(repo_root: Path, origin: str, base_ref: str, path: str) -> 
     raise GitError(f"Unknown change origin: {origin}")
 
 
-def hydrate(repo_root: Path, base_ref: str, files: list[ChangedFile]) -> list[ChangedFile]:
+def hydrate(
+    repo_root: Path,
+    base_ref: str,
+    files: list[ChangedFile],
+    *,
+    head_ref: str = "HEAD",
+) -> list[ChangedFile]:
     hydrated: list[ChangedFile] = []
 
     for item in files:
@@ -49,7 +62,13 @@ def hydrate(repo_root: Path, base_ref: str, files: list[ChangedFile]) -> list[Ch
             hydrated.append(item)
             continue
 
-        patch = patch_for_origin(repo_root, item.change_origin, base_ref, item.path)
+        patch = patch_for_origin(
+            repo_root,
+            item.change_origin,
+            base_ref,
+            item.path,
+            head_ref=head_ref,
+        )
         hydrated.append(
             ChangedFile(
                 path=item.path,
@@ -68,10 +87,11 @@ def collect_branch_changes(
     base_ref: str,
     *,
     include_lockfiles: bool = False,
+    head_ref: str = "HEAD",
 ) -> list[ChangedFile]:
-    output = run_git(repo_root, "diff", "--name-status", f"{base_ref}...HEAD")
+    output = run_git(repo_root, "diff", "--name-status", f"{base_ref}...{head_ref}")
     files = parse_name_status(output, "committed", include_lockfiles)
-    return hydrate(repo_root, base_ref, files)
+    return hydrate(repo_root, base_ref, files, head_ref=head_ref)
 
 
 def collect_staged_changes(
@@ -101,13 +121,15 @@ def collect_changes(
     *,
     mode: str,
     base_ref: str,
+    head_ref: str = "HEAD",
     include_lockfiles: bool = False,
 ) -> list[ChangedFile]:
-    if mode == "branch":
+    if mode in ("branch", "ref"):
         return collect_branch_changes(
             repo_root,
             base_ref,
             include_lockfiles=include_lockfiles,
+            head_ref=head_ref,
         )
 
     if mode == "staged":
@@ -130,6 +152,7 @@ def collect_changes(
                 repo_root,
                 base_ref,
                 include_lockfiles=include_lockfiles,
+                head_ref=head_ref,
             )
             + collect_staged_changes(
                 repo_root,

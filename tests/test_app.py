@@ -77,7 +77,7 @@ def test_run_review_job_success_with_explicit_base(
     monkeypatch.setattr(
         app_module,
         "get_merge_base",
-        lambda repo_root, base_ref: "merge-base-123",
+        lambda repo_root, base_ref, *, head_ref="HEAD": "merge-base-123",
     )
 
     def fake_collect_changes(
@@ -85,11 +85,13 @@ def test_run_review_job_success_with_explicit_base(
         *,
         mode: str,
         base_ref: str,
+        head_ref: str,
         include_lockfiles: bool,
     ):
         assert repo_root == tmp_path
         assert mode == "branch"
         assert base_ref == "develop"
+        assert head_ref == "HEAD"
         assert include_lockfiles is True
         return changed_files
 
@@ -109,6 +111,7 @@ def test_run_review_job_success_with_explicit_base(
         assert kwargs["base_ref"] == "develop"
         assert kwargs["merge_base"] == "merge-base-123"
         assert kwargs["changed_files"] == changed_files
+        assert kwargs["head_ref"] == "HEAD"
         assert kwargs["review_mode"] == "branch"
         assert kwargs["architectural_memory"].runs == memory_summary["runs"]
         return packet
@@ -157,6 +160,7 @@ def test_run_review_job_success_with_explicit_base(
     assert run.branch == "feature/provider-interface"
     assert run.mode == "branch"
     assert run.base_ref == "develop"
+    assert run.head_ref == "HEAD"
     assert run.merge_base == "merge-base-123"
     assert run.changed_files == changed_files
     assert run.memory_runs_before == 2
@@ -201,7 +205,7 @@ def test_run_review_job_accepts_explicit_policy_injection(
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "main")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
-    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref: "mbase")
+    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref, *, head_ref="HEAD": "mbase")
     monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: changed_files)
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
@@ -246,23 +250,31 @@ def test_run_review_job_uses_detected_base_for_branch_mode(
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "feature/test")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
-    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref: "mbase")
+    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref, *, head_ref="HEAD": "mbase")
 
     def fake_collect_changes(
         repo_root: Path,
         *,
         mode: str,
         base_ref: str,
+        head_ref: str,
         include_lockfiles: bool,
     ):
         assert mode == "branch"
         assert base_ref == "main"
+        assert head_ref == "HEAD"
         return changed_files
 
     monkeypatch.setattr(app_module, "collect_changes", fake_collect_changes)
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
-    monkeypatch.setattr(app_module, "build_review_packet", lambda **kwargs: packet)
+    packet_kwargs: dict[str, object] = {}
+
+    def fake_build_review_packet(**kwargs):
+        packet_kwargs.update(kwargs)
+        return packet
+
+    monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
     monkeypatch.setattr(
         app_module,
         "create_provider_for_target",
@@ -346,7 +358,7 @@ def test_run_review_job_staged_mode_uses_not_used_base_when_detection_fails(
 
     get_merge_base_called = {"value": False}
 
-    def fake_get_merge_base(repo_root: Path, base_ref: str) -> str:
+    def fake_get_merge_base(repo_root: Path, base_ref: str, *, head_ref: str = "HEAD") -> str:
         get_merge_base_called["value"] = True
         return "should-not-happen"
 
@@ -357,10 +369,12 @@ def test_run_review_job_staged_mode_uses_not_used_base_when_detection_fails(
         *,
         mode: str,
         base_ref: str,
+        head_ref: str,
         include_lockfiles: bool,
     ):
         assert mode == "staged"
         assert base_ref == "main"
+        assert head_ref == "HEAD"
         return changed_files
 
     monkeypatch.setattr(app_module, "collect_changes", fake_collect_changes)
@@ -416,10 +430,12 @@ def test_run_review_job_unstaged_mode_uses_not_used_base_when_detection_fails(
         *,
         mode: str,
         base_ref: str,
+        head_ref: str,
         include_lockfiles: bool,
     ):
         assert mode == "unstaged"
         assert base_ref == "main"
+        assert head_ref == "HEAD"
         return changed_files
 
     monkeypatch.setattr(app_module, "collect_changes", fake_collect_changes)
@@ -461,7 +477,7 @@ def test_run_review_job_raises_when_no_changed_files(
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "feature/test")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
-    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref: "mbase")
+    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref, *, head_ref="HEAD": "mbase")
     monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: [])
 
     with pytest.raises(SystemExit) as exc_info:
@@ -493,7 +509,7 @@ def test_run_review_job_per_stage_override(
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "main")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
-    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref: "mbase")
+    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref, *, head_ref="HEAD": "mbase")
     monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: changed_files)
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
@@ -548,7 +564,7 @@ def test_run_review_job_uses_default_llm_targets_when_not_provided(
     monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
     monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "main")
     monkeypatch.setattr(app_module, "detect_base_ref", lambda repo_root: "main")
-    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref: "mbase")
+    monkeypatch.setattr(app_module, "get_merge_base", lambda repo_root, base_ref, *, head_ref="HEAD": "mbase")
     monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: changed_files)
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
@@ -571,3 +587,82 @@ def test_run_review_job_uses_default_llm_targets_when_not_provided(
     assert run.llms.scout == expected_llms.scout
     assert run.llms.scholar == expected_llms.scholar
     assert run.llms.scribe == expected_llms.scribe
+
+
+def test_run_review_job_ref_mode_requires_explicit_base(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.app as app_module
+
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
+    monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
+    monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "feature/test")
+
+    with pytest.raises(SystemExit) as exc_info:
+        run_review_job(repo=tmp_path, mode="ref")
+
+    assert str(exc_info.value) == "A base branch is required for ref review mode."
+
+
+def test_run_review_job_threads_explicit_head_for_ref_mode(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import bloom.app as app_module
+
+    changed_files = [make_changed(path="bloom/app.py", patch="patch", change_origin="committed")]
+    packet = object()
+
+    settings = make_settings()
+    monkeypatch.setattr(app_module, "load_settings", lambda: settings)
+    monkeypatch.setattr(app_module, "discover_repo_root", lambda path: tmp_path)
+    monkeypatch.setattr(app_module, "current_branch", lambda repo_root: "feature/test")
+
+    merge_base_calls: list[tuple[Path, str, str]] = []
+
+    def fake_get_merge_base(repo_root: Path, base_ref: str, *, head_ref: str = "HEAD") -> str:
+        merge_base_calls.append((repo_root, base_ref, head_ref))
+        return "mbase"
+
+    collect_calls: list[tuple[Path, str, str, str, bool]] = []
+
+    def fake_collect_changes(
+        repo_root: Path,
+        *,
+        mode: str,
+        base_ref: str,
+        head_ref: str,
+        include_lockfiles: bool,
+    ):
+        collect_calls.append((repo_root, mode, base_ref, head_ref, include_lockfiles))
+        return changed_files
+
+    monkeypatch.setattr(app_module, "get_merge_base", fake_get_merge_base)
+    monkeypatch.setattr(app_module, "collect_changes", fake_collect_changes)
+    monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
+    monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
+    packet_kwargs: dict[str, object] = {}
+
+    def fake_build_review_packet(**kwargs):
+        packet_kwargs.update(kwargs)
+        return packet
+
+    monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
+    monkeypatch.setattr(app_module, "create_provider_for_target", lambda target, settings=None: object())
+    monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
+    monkeypatch.setattr(app_module, "update_memory", lambda repo_root, state, packet_obj, result: None)
+
+    run = run_review_job(
+        repo=tmp_path,
+        base="main",
+        head="feature/stacked",
+        mode="ref",
+    )
+
+    assert run.base_ref == "main"
+    assert run.head_ref == "feature/stacked"
+    assert merge_base_calls == [(tmp_path, "main", "feature/stacked")]
+    assert collect_calls == [(tmp_path, "ref", "main", "feature/stacked", settings.include_lockfiles)]
+    assert packet_kwargs["head_ref"] == "feature/stacked"

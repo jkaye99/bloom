@@ -229,6 +229,7 @@ def build_review_packet(
     merge_base: str,
     changed_files: list[ChangedFile],
     *,
+    head_ref: str = "HEAD",
     review_mode: str,
     packet_profile: PacketProfile = "standard",
     architectural_memory: MemorySummary,
@@ -284,7 +285,7 @@ def build_review_packet(
             file_role=file_role,
         )
 
-        changes = semantic_changes(repo_root, merge_base, cf)
+        changes = semantic_changes(repo_root, merge_base, cf, head_ref=head_ref)
 
         focus_score, focus_reasons = review_focus_score(
             path,

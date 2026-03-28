@@ -45,6 +45,8 @@ def content_before_after(
     repo_root: Path,
     merge_base: str,
     changed: ChangedFile,
+    *,
+    head_ref: str = "HEAD",
 ) -> tuple[str | None, str | None]:
     path = changed.path
     old_path = changed.old_path or changed.path
@@ -53,7 +55,7 @@ def content_before_after(
 
     if origin == "committed":
         before = git_show(repo_root, f"{merge_base}:{old_path}")
-        after = None if status.startswith("D") else git_show(repo_root, f"HEAD:{path}")
+        after = None if status.startswith("D") else git_show(repo_root, f"{head_ref}:{path}")
         return before, after
 
     if origin == "staged":
@@ -365,6 +367,8 @@ def semantic_changes(
     repo_root: Path,
     merge_base: str,
     changed: ChangedFile,
+    *,
+    head_ref: str = "HEAD",
 ) -> list[SemanticChange]:
     if changed.status.startswith("D"):
         return [
@@ -376,7 +380,12 @@ def semantic_changes(
             )
         ]
 
-    before_content, after_content = content_before_after(repo_root, merge_base, changed)
+    before_content, after_content = content_before_after(
+        repo_root,
+        merge_base,
+        changed,
+        head_ref=head_ref,
+    )
     before_skel = safe_skeleton_from_content(changed.old_path or changed.path, before_content)
     after_skel = safe_skeleton_from_content(changed.path, after_content)
 

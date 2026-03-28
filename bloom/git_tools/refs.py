@@ -88,5 +88,10 @@ def detect_base_ref(repo_root: Path) -> str:
     )
 
 
-def get_merge_base(repo_root: Path, base_ref: str = "main") -> str:
-    return run_git(repo_root, "merge-base", "HEAD", base_ref)
+def get_merge_base(
+    repo_root: Path,
+    base_ref: str = "main",
+    *,
+    head_ref: str = "HEAD",
+) -> str:
+    return run_git(repo_root, "merge-base", head_ref, base_ref)
