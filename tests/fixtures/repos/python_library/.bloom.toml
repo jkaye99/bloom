@@ -6,7 +6,7 @@ test_root_candidates = ["test"]
 [[repo_rules]]
 match_type = "glob"
 pattern = "lib/**"
-role = "library_source"
+role = "domain_logic"
 
 [exact_path_overrides]
-"lib/module.py" = "core_contract"
+"lib/module.py" = "data_contract"

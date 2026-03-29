@@ -38,7 +38,7 @@ def _packet() -> ReviewPacket:
             FileImpact(
                 path="bloom/analysis/review_facts.py",
                 change_origin="committed",
-                file_role="analysis_boundary",
+                file_role="analysis_engine",
                 change_kind="file_addition",
                 is_behavioral=True,
                 behavior_reasons=["New review-analysis logic was added."],

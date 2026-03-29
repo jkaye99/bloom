@@ -16,3 +16,12 @@ def test_builtin_role_rules_include_common_test_and_package_patterns() -> None:
 
     assert "**/tests/**" in patterns
     assert "**/__init__.py" in patterns
+
+
+def test_builtin_role_rules_classify_views_as_ui_presentation() -> None:
+    rules = builtin_role_rules()
+    by_pattern = {rule.pattern: rule.role for rule in rules}
+
+    assert "**/views/**" in by_pattern
+    assert by_pattern["**/views/**"] == "ui_presentation"
+    assert all("view|views" not in rule.pattern for rule in rules if rule.match_type == "regex")

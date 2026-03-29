@@ -4,7 +4,7 @@ from typing import Literal, TypeAlias
 
 from pydantic import Field, ValidationError, field_validator
 
-from .roles import GENERAL_SOURCE
+from .roles import GENERAL_SOURCE, validate_known_file_role
 from .schema import StrictBloomModel, StrictBloomMutableModel
 
 
@@ -141,6 +141,15 @@ class SemanticChange(StrictBloomModel):
 
 
 class FileImpact(StrictBloomModel):
+    @field_validator("file_role", mode="before")
+    @classmethod
+    def _validate_file_role(cls, value):
+        if value is None:
+            return GENERAL_SOURCE
+        if isinstance(value, str):
+            return validate_known_file_role(value, field_name="FileImpact.file_role")
+        return value
+
     path: str
     change_origin: ChangeOrigin
     dependencies: list[str] = Field(default_factory=list)
@@ -189,6 +198,17 @@ class NeighborContext(StrictBloomModel):
 
 
 class LargeRefactorTriage(StrictBloomModel):
+    @field_validator("role_buckets_touched", "representative_roles", mode="before")
+    @classmethod
+    def _validate_role_lists(cls, value, info):
+        if value is None:
+            return []
+        field_name = f"LargeRefactorTriage.{info.field_name}"
+        return [
+            validate_known_file_role(item, field_name=field_name) if isinstance(item, str) else item
+            for item in value
+        ]
+
     enabled: bool = False
     changed_file_count: int = 0
     distinct_role_count: int = 0

@@ -4,16 +4,20 @@ from dataclasses import dataclass
 
 from .models import FileImpact, MissingTest, ReviewPacket, SemanticChange
 from .roles import (
-    ANALYSIS_BOUNDARY,
-    CORE_CONTRACT,
+    ANALYSIS_ENGINE,
+    APPLICATION_ENTRYPOINT,
+    CONFIGURATION,
+    DATA_CONTRACT,
+    DOMAIN_LOGIC,
     GENERAL_SOURCE,
+    INTEGRATION_ADAPTER,
+    INTERFACE_LAYER,
     PACKAGE_BOUNDARY,
     PROMPT_CONTRACT,
     PERSISTENCE,
-    PROVIDER_BEHAVIOR,
-    RUNTIME_ORCHESTRATION,
     TEST_SUPPORT,
-    SETTINGS_CONFIGURATION,
+    TOOLING_AUTOMATION,
+    WORKFLOW_ORCHESTRATION,
 )
 from .utils import group_impacts_by_entry, impact_sort_key, make_entry_key, missing_test_entry_key
 
@@ -25,11 +29,15 @@ _TEST_WORTHY_CHANGE_KINDS = {
     "file_deletion",
 }
 _TEST_WORTHY_FILE_ROLES = {
-    RUNTIME_ORCHESTRATION,
-    PROVIDER_BEHAVIOR,
+    APPLICATION_ENTRYPOINT,
+    WORKFLOW_ORCHESTRATION,
+    INTERFACE_LAYER,
+    DOMAIN_LOGIC,
+    INTEGRATION_ADAPTER,
     PERSISTENCE,
-    SETTINGS_CONFIGURATION,
-    ANALYSIS_BOUNDARY,
+    CONFIGURATION,
+    ANALYSIS_ENGINE,
+    TOOLING_AUTOMATION,
     GENERAL_SOURCE,
     PACKAGE_BOUNDARY,
 }
@@ -149,7 +157,7 @@ def _is_optional_parameter_expansion(change: SemanticChange) -> bool:
 
 
 def _is_optional_runtime_plumbing_change(impact: FileImpact) -> bool:
-    if impact.file_role != RUNTIME_ORCHESTRATION:
+    if impact.file_role not in {APPLICATION_ENTRYPOINT, WORKFLOW_ORCHESTRATION}:
         return False
     if not impact.semantic_changes:
         return False
@@ -168,11 +176,11 @@ def _impact_deserves_test_evidence(impact: FileImpact) -> bool:
         return False
     if impact.change_kind not in _TEST_WORTHY_CHANGE_KINDS:
         return False
-    if impact.file_role == CORE_CONTRACT and impact.change_kind == "compatibility_removal":
+    if impact.file_role == DATA_CONTRACT and impact.change_kind == "compatibility_removal":
         return False
     if impact.file_role in {PROMPT_CONTRACT, TEST_SUPPORT}:
         return False
-    if impact.file_role not in _TEST_WORTHY_FILE_ROLES and impact.file_role != CORE_CONTRACT:
+    if impact.file_role not in _TEST_WORTHY_FILE_ROLES and impact.file_role != DATA_CONTRACT:
         return False
     if _is_optional_runtime_plumbing_change(impact):
         return False

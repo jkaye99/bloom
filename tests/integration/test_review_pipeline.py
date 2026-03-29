@@ -285,7 +285,7 @@ def test_run_review_pipeline_rewrites_missing_tests_from_packet_evidence() -> No
             FileImpact(
                 path="bloom/providers/factory.py",
                 change_origin="committed",
-                file_role="provider_behavior",
+                file_role="integration_adapter",
                 change_kind="behavior_update",
                 is_behavioral=True,
                 behavior_reasons=["Changed file sits on a behavior-bearing runtime boundary."],
@@ -295,7 +295,7 @@ def test_run_review_pipeline_rewrites_missing_tests_from_packet_evidence() -> No
             FileImpact(
                 path="bloom/settings.py",
                 change_origin="committed",
-                file_role="settings_configuration",
+                file_role="configuration",
                 change_kind="behavior_update",
                 is_behavioral=True,
                 related_changed_tests=["tests/test_settings.py"],

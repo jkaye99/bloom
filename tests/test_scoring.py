@@ -10,7 +10,7 @@ from bloom.analysis.scoring import (
     risk_score_and_reasoning,
 )
 from bloom.models import SemanticChange
-from bloom.roles import TEST_SUPPORT
+from bloom.roles import DOMAIN_LOGIC, INTEGRATION_ADAPTER, TEST_SUPPORT
 
 
 # ── generic path-role detection ───────────────────────────────────────────────
@@ -114,7 +114,7 @@ def test_risk_flags_collects_expected_flags() -> None:
     assert "central_file" in flags
     assert "high_fan_out" in flags
     assert "cyclic_component" in flags
-    assert "entrypoint" in flags
+    assert "application_entrypoint" in flags
     assert "high_component_score" in flags
 
 
@@ -160,15 +160,30 @@ def test_risk_score_and_reasoning_accumulates_expected_reasons_and_flags() -> No
     assert "has_dependents" in flags
     assert "high_fan_out" in flags
     assert "cyclic_component" in flags
-    assert "entrypoint" in flags
+    assert "application_entrypoint" in flags
     assert "high_component_score" in flags
 
     assert "File has 5 dependents." in reasons
     assert "File is imported by many other files." in reasons
     assert "File is part of a cyclic component of size 3." in reasons
     assert "Architectural component score is 6." in reasons
-    assert "File appears to be an entrypoint or execution boundary." in reasons
+    assert "File appears to be an application entrypoint or execution boundary." in reasons
     assert "File has high fan-out with 5 dependencies." in reasons
+
+
+def test_risk_score_and_reasoning_adds_role_specific_integration_reason() -> None:
+    score, reasons, flags = risk_score_and_reasoning(
+        path="src/boundary/client.py",
+        dependencies=[],
+        dependents=[],
+        component_score=1,
+        component_size=1,
+        file_role=INTEGRATION_ADAPTER,
+    )
+
+    assert score == 1
+    assert "integration_adapter" in flags
+    assert "File adapts an external integration or service boundary." in reasons
 
 
 def test_risk_score_and_reasoning_for_simple_file_is_zero() -> None:
@@ -228,9 +243,34 @@ def test_review_focus_score_accumulates_semantic_and_structural_signals() -> Non
     assert "File deleted." in reasons
     assert "File has downstream consumers." in reasons
     assert "File is in a cyclic architectural component." in reasons
-    assert "Entrypoint or execution-boundary file." in reasons
+    assert "Application entrypoint or execution-boundary file." in reasons
     assert "Architecturally central file." in reasons
     assert "Large patch." in reasons
+
+
+def test_review_focus_score_adds_role_specific_domain_reason() -> None:
+    changes = [
+        SemanticChange(
+            kind="item_added",
+            item_kind="Function",
+            item_name="apply_rules",
+            detail="added",
+        )
+    ]
+
+    score, reasons = review_focus_score(
+        path="src/domain/rules.py",
+        semantic_changes=changes,
+        dependencies=[],
+        dependents=[],
+        component_score=1,
+        component_size=1,
+        patch=None,
+        file_role=DOMAIN_LOGIC,
+    )
+
+    assert score == 3
+    assert "Core domain logic changed." in reasons
 
 
 def test_review_focus_score_large_patch_threshold_is_strictly_greater_than_80_newlines() -> None:

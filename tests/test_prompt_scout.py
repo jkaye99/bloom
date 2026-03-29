@@ -41,8 +41,8 @@ def make_packet() -> ReviewPacket:
             distinct_role_count=5,
             distinct_cluster_count=4,
             behavioral_file_count=4,
-            role_buckets_touched=["runtime_orchestration", "test_support"],
-            representative_roles=["runtime_orchestration", "test_support"],
+            role_buckets_touched=["workflow_orchestration", "test_support"],
+            representative_roles=["workflow_orchestration", "test_support"],
             reasons=["Broad refactor signals detected."],
         ),
         architectural_memory={"runs": 2, "known_hotspots": []},
@@ -125,7 +125,7 @@ def test_scout_system_prompt_sets_role_and_core_constraints() -> None:
 
 
 def test_scout_system_prompt_prefers_source_files_over_supporting_tests() -> None:
-    assert "Prefer production code, entrypoints, import-boundary changes, provider-selection changes, runtime/configuration boundary changes, and shared serialization or orchestration changes over tests when both are updated together." in SCOUT_SYSTEM_PROMPT
+    assert "Prefer production code, entrypoints, workflow or orchestration changes, interface or integration boundary changes, persistence/configuration changes, and shared contract changes over tests when both are updated together." in SCOUT_SYSTEM_PROMPT
     assert "Treat tests as secondary to the corresponding source-file change." in SCOUT_SYSTEM_PROMPT
     assert "prefer one representative source file from each distinct change cluster" in SCOUT_SYSTEM_PROMPT
 
@@ -189,8 +189,8 @@ def test_build_scout_prompt_payload_includes_top_level_context() -> None:
         "distinct_role_count": 5,
         "distinct_cluster_count": 4,
         "behavioral_file_count": 4,
-        "role_buckets_touched": ["runtime_orchestration", "test_support"],
-        "representative_roles": ["runtime_orchestration", "test_support"],
+        "role_buckets_touched": ["workflow_orchestration", "test_support"],
+        "representative_roles": ["workflow_orchestration", "test_support"],
         "reasons": ["Broad refactor signals detected."],
     }
     assert payload["architectural_memory"] == {"runs": 2, "known_hotspots": [], "recurring_finding_titles": [], "recent_architectural_notes": []}

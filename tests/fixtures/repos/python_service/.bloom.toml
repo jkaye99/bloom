@@ -6,7 +6,7 @@ test_root_candidates = ["tests"]
 [[repo_rules]]
 match_type = "glob"
 pattern = "src/**"
-role = "service_source"
+role = "domain_logic"
 
 [exact_path_overrides]
-"src/service.py" = "runtime_orchestration"
+"src/service.py" = "workflow_orchestration"

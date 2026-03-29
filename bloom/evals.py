@@ -12,15 +12,15 @@ from .models import (
     ReviewResult,
 )
 from .roles import (
-    ANALYSIS_BOUNDARY,
-    CORE_CONTRACT,
+    ANALYSIS_ENGINE,
+    CONFIGURATION,
+    DATA_CONTRACT,
     GENERAL_SOURCE,
+    INTEGRATION_ADAPTER,
     PACKAGE_BOUNDARY,
     PERSISTENCE,
     PROMPT_CONTRACT,
-    PROVIDER_BEHAVIOR,
-    RUNTIME_ORCHESTRATION,
-    SETTINGS_CONFIGURATION,
+    WORKFLOW_ORCHESTRATION,
 )
 from .utils import dedupe_keep_order, finding_entry_key, group_impacts_by_entry, missing_test_entry_key
 from .schema import StrictBloomModel
@@ -91,8 +91,8 @@ class ReviewQualityEvaluation(StrictBloomModel):
 _PYDANTIC_MIGRATION_CASE = ReviewQualityCaseDefinition(
     name="pydantic_migration",
     required_priority_roles_on_large_refactor=(
-        RUNTIME_ORCHESTRATION,
-        PROVIDER_BEHAVIOR,
+        WORKFLOW_ORCHESTRATION,
+        INTEGRATION_ADAPTER,
     ),
     max_generic_caution_share=0.5,
     required_signal_groups=(
@@ -104,9 +104,9 @@ _PYDANTIC_MIGRATION_CASE = ReviewQualityCaseDefinition(
 _REVIEW_PACKET_UPDATES_CASE = ReviewQualityCaseDefinition(
     name="review_packet_updates",
     required_priority_roles_on_large_refactor=(
-        RUNTIME_ORCHESTRATION,
-        ANALYSIS_BOUNDARY,
-        CORE_CONTRACT,
+        WORKFLOW_ORCHESTRATION,
+        ANALYSIS_ENGINE,
+        DATA_CONTRACT,
     ),
     max_generic_caution_share=0.5,
     required_signal_groups=(
@@ -291,13 +291,13 @@ def _finding_is_generic_caution(
         return True
 
     generic_roles = {
-        CORE_CONTRACT,
-        PROVIDER_BEHAVIOR,
+        DATA_CONTRACT,
+        INTEGRATION_ADAPTER,
         PERSISTENCE,
-        SETTINGS_CONFIGURATION,
+        CONFIGURATION,
         PROMPT_CONTRACT,
         PACKAGE_BOUNDARY,
-        ANALYSIS_BOUNDARY,
+        ANALYSIS_ENGINE,
         GENERAL_SOURCE,
     }
     return all(impact.file_role in generic_roles for impact in impacts)

@@ -43,7 +43,7 @@ def _packet() -> ReviewPacket:
             FileImpact(
                 path='bloom/settings.py',
                 change_origin='committed',
-                file_role='settings_configuration',
+                file_role='configuration',
                 change_kind='schema_only',
                 is_behavioral=False,
                 review_focus_score=5,
