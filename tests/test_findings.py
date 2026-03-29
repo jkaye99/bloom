@@ -26,7 +26,7 @@ def make_packet() -> ReviewPacket:
             FileImpact(
                 path="bloom/analysis/packet_builder.py",
                 change_origin="committed",
-                file_role="analysis_boundary",
+                file_role="analysis_engine",
                 change_kind="behavior_update",
                 is_behavioral=True,
                 dependents=["bloom/prompts/serializers.py"],
@@ -108,7 +108,7 @@ def test_refine_review_result_handles_custom_role_finding_without_crashing() -> 
             FileImpact(
                 path="src/serve/handler.py",
                 change_origin="committed",
-                file_role="serving_layer",
+                file_role="interface_layer",
                 change_kind="structural_update",
                 is_behavioral=False,
                 review_focus_score=4,

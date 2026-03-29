@@ -339,7 +339,7 @@ def test_build_review_packet_constructs_impacts_neighbors_and_summary(
     assert factory_impact.component_size == 1
     assert factory_impact.cluster_members == ["bloom/providers/factory.py"]
     assert factory_impact.cluster_id == "cluster:bloom/providers/factory.py"
-    assert factory_impact.file_role == "provider_behavior"
+    assert factory_impact.file_role == "integration_adapter"
     assert factory_impact.change_kind == "rename_only"
     assert factory_impact.is_behavioral is False
     assert "[analysis] note:bloom/providers/factory.py" in factory_impact.notes
@@ -875,14 +875,14 @@ def test_build_review_packet_enables_large_refactor_triage_when_breadth_signals_
 
     def fake_review_facts(*, path, status, semantic_changes, dependencies, dependents, cluster_members, changed_test_contexts, policy=None):
         role_map = {
-            "bloom/models.py": "core_contract",
-            "bloom/app.py": "runtime_orchestration",
-            "bloom/providers/openai_compatible.py": "provider_behavior",
-            "bloom/settings.py": "settings_configuration",
+            "bloom/models.py": "data_contract",
+            "bloom/app.py": "workflow_orchestration",
+            "bloom/providers/openai_compatible.py": "integration_adapter",
+            "bloom/settings.py": "configuration",
             "bloom/memory.py": "persistence",
-            "bloom/analysis/packet_builder.py": "analysis_boundary",
+            "bloom/analysis/packet_builder.py": "analysis_engine",
             "tests/test_app.py": "test_support",
-            "bloom/cli.py": "runtime_orchestration",
+            "bloom/cli.py": "workflow_orchestration",
         }
         behavioral = path != "tests/test_app.py"
         cluster_map = {
@@ -924,12 +924,12 @@ def test_build_review_packet_enables_large_refactor_triage_when_breadth_signals_
     assert packet.large_refactor.distinct_cluster_count >= 6
     assert packet.large_refactor.behavioral_file_count == 7
     assert packet.large_refactor.representative_roles == [
-        "core_contract",
-        "runtime_orchestration",
-        "provider_behavior",
-        "settings_configuration",
+        "data_contract",
+        "workflow_orchestration",
+        "integration_adapter",
+        "configuration",
         "persistence",
-        "analysis_boundary",
+        "analysis_engine",
         "test_support",
     ]
     assert "Large-refactor triage is active:" in packet.summary
@@ -979,7 +979,7 @@ def test_build_review_packet_uses_policy_for_role_classification(
     )
 
     policy = ReviewPolicy(
-        settings_rules=[RoleRule(match_type="glob", pattern="src/**", role="service_layer")],
+        settings_rules=[RoleRule(match_type="glob", pattern="src/**", role="domain_logic")],
         builtin_rules=[RoleRule(match_type="glob", pattern="tests/**", role="test_support")],
     )
 
@@ -994,7 +994,7 @@ def test_build_review_packet_uses_policy_for_role_classification(
     )
 
     impacts = {impact.path: impact for impact in packet.impacts}
-    assert impacts["src/service.py"].file_role == "service_layer"
+    assert impacts["src/service.py"].file_role == "domain_logic"
     assert impacts["tests/test_service.py"].file_role == "test_support"
     assert impacts["src/service.py"].related_changed_tests == ["tests/test_service.py"]
 

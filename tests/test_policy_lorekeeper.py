@@ -121,3 +121,23 @@ def test_review_policy_to_lorekeeper_config_supports_nonstandard_root_candidates
     assert config is not None
     assert config.source_roots == ["packages"]
     assert config.test_roots == ["spec"]
+
+
+def test_detect_scaffold_root_candidates_excludes_test_like_directories(tmp_path: Path) -> None:
+    from bloom.policy import ReviewPolicy
+    from bloom.policy_lorekeeper import detect_scaffold_root_candidates
+
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+    (repo_root / "timekeeping").mkdir()
+    (repo_root / "timekeeping" / "__init__.py").write_text("", encoding="utf-8")
+    (repo_root / "test").mkdir()
+    (repo_root / "e2e_test").mkdir()
+    (repo_root / "e2e_test_old").mkdir()
+
+    policy = ReviewPolicy(source_root_candidates=["src", "app", "lib"], test_root_candidates=["tests", "test"])
+
+    source_roots, test_roots = detect_scaffold_root_candidates(repo_root, policy)
+
+    assert source_roots == ["timekeeping"]
+    assert test_roots == ["test"]

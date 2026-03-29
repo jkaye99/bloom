@@ -154,16 +154,18 @@ class BloomSettings(_BloomBaseSettings):
             openai_base_url=self.openai_compatible.base_url,
         )
 
-    def to_review_policy(self) -> ReviewPolicy:
-        builtin = builtin_default_policy()
-        settings_layer = ReviewPolicy(
+    def settings_policy_layer(self) -> ReviewPolicy:
+        return ReviewPolicy(
             settings_rules=list(self.settings_rules),
             analysis_exclude_roots=list(self.analysis_exclude_roots),
             analysis_exclude_globs=list(self.analysis_exclude_globs),
             source_root_candidates=list(self.source_root_candidates),
             test_root_candidates=list(self.test_root_candidates),
         )
-        return merge_policies(builtin, settings_layer)
+
+    def to_review_policy(self) -> ReviewPolicy:
+        builtin = builtin_default_policy()
+        return merge_policies(builtin, self.settings_policy_layer())
 
 
 def load_settings() -> BloomSettings:

@@ -5,33 +5,48 @@ from dataclasses import dataclass
 from bloom.models import ChangeKind, FileRole, SemanticChange
 from bloom.policy import ReviewPolicy, classify_path
 from bloom.roles import (
-    ANALYSIS_BOUNDARY,
-    CORE_CONTRACT,
+    ANALYSIS_ENGINE,
+    APPLICATION_ENTRYPOINT,
+    CONFIGURATION,
+    DATA_CONTRACT,
+    DOMAIN_LOGIC,
+    INTEGRATION_ADAPTER,
+    INTERFACE_LAYER,
+    PACKAGE_BOUNDARY,
     PERSISTENCE,
     PROMPT_CONTRACT,
-    PROVIDER_BEHAVIOR,
-    RUNTIME_ORCHESTRATION,
-    SETTINGS_CONFIGURATION,
     TEST_SUPPORT,
+    TOOLING_AUTOMATION,
+    UI_PRESENTATION,
+    WORKFLOW_ORCHESTRATION,
 )
 from bloom.utils import ImpactEntryKey, dedupe_keep_order
 
 from .scoring import is_annotation_only_change
 
 
-_RUNTIME_ROLE = RUNTIME_ORCHESTRATION
-_PROVIDER_ROLE = PROVIDER_BEHAVIOR
+_ENTRYPOINT_ROLE = APPLICATION_ENTRYPOINT
+_WORKFLOW_ROLE = WORKFLOW_ORCHESTRATION
+_INTERFACE_ROLE = INTERFACE_LAYER
+_DOMAIN_ROLE = DOMAIN_LOGIC
+_INTEGRATION_ROLE = INTEGRATION_ADAPTER
 _PERSISTENCE_ROLE = PERSISTENCE
-_SETTINGS_ROLE = SETTINGS_CONFIGURATION
+_CONFIG_ROLE = CONFIGURATION
 _PROMPT_ROLE = PROMPT_CONTRACT
-_ANALYSIS_ROLE = ANALYSIS_BOUNDARY
-_CORE_ROLE = CORE_CONTRACT
+_ANALYSIS_ROLE = ANALYSIS_ENGINE
+_CONTRACT_ROLE = DATA_CONTRACT
+_TOOLING_ROLE = TOOLING_AUTOMATION
+_UI_ROLE = UI_PRESENTATION
+_PACKAGE_ROLE = PACKAGE_BOUNDARY
 _TEST_ROLE = TEST_SUPPORT
 
-_DIRECT_RUNTIME_ROLES = {
-    _RUNTIME_ROLE,
-    _PROVIDER_ROLE,
+_DIRECT_BEHAVIOR_ROLES = {
+    _ENTRYPOINT_ROLE,
+    _WORKFLOW_ROLE,
+    _INTERFACE_ROLE,
+    _INTEGRATION_ROLE,
     _PERSISTENCE_ROLE,
+    _ANALYSIS_ROLE,
 }
 
 _DECORATOR_CHANGE_KINDS = {
@@ -85,6 +100,24 @@ def derive_cluster_id(path: str, members: list[str]) -> str:
     return f"cluster:{anchor}"
 
 
+def _behavior_boundary_reason(file_role: FileRole) -> str:
+    if file_role in {_ENTRYPOINT_ROLE, _WORKFLOW_ROLE}:
+        return "Changed file sits on a behavior-bearing runtime boundary."
+    if file_role == _INTERFACE_ROLE:
+        return "Changed file sits on an interface or request-handling boundary."
+    if file_role == _DOMAIN_ROLE:
+        return "Changed file contains core domain logic."
+    if file_role == _INTEGRATION_ROLE:
+        return "Changed file sits on an external integration boundary."
+    if file_role == _PERSISTENCE_ROLE:
+        return "Changed file handles persistence or state transitions."
+    if file_role == _ANALYSIS_ROLE:
+        return "Changed file contains core analysis or evaluation logic."
+    if file_role == _TOOLING_ROLE:
+        return "Changed file drives automation or migration behavior."
+    return "No explicit behavior-bearing rule matched."
+
+
 def _rename_only(semantic_changes: list[SemanticChange]) -> bool:
     return bool(semantic_changes) and all(
         change.kind == "path_changed" for change in semantic_changes
@@ -128,15 +161,15 @@ def derive_behavioral_facts(
     ):
         reasons.append("Non-annotation signature changes can alter callers or runtime behavior.")
 
-    if any(change.kind == "item_added" for change in semantic_changes) and file_role in _DIRECT_RUNTIME_ROLES:
-        reasons.append("New behavior-bearing code was added to a runtime boundary file.")
+    if any(change.kind == "item_added" for change in semantic_changes) and file_role in _DIRECT_BEHAVIOR_ROLES:
+        reasons.append("New behavior-bearing code was added to a core execution, integration, or domain file.")
 
     if (
         semantic_changes
-        and file_role in _DIRECT_RUNTIME_ROLES
+        and file_role in _DIRECT_BEHAVIOR_ROLES
         and not _all_annotation_only(semantic_changes)
     ):
-        reasons.append("Changed file sits on a behavior-bearing runtime boundary.")
+        reasons.append(_behavior_boundary_reason(file_role))
 
     if reasons:
         return True, dedupe_keep_order(reasons)
@@ -144,12 +177,12 @@ def derive_behavioral_facts(
     if _all_annotation_only(semantic_changes):
         return False, ["Changes appear to be annotation-only signature updates."]
 
-    if file_role in {_CORE_ROLE, _SETTINGS_ROLE, _PROMPT_ROLE} and semantic_changes:
+    if file_role in {_CONTRACT_ROLE, _CONFIG_ROLE, _PROMPT_ROLE, _UI_ROLE, _PACKAGE_ROLE} and semantic_changes:
         return False, [
-            "Changes appear contract/config/prompt oriented with no explicit runtime-behavior signal."
+            "Changes appear contract/config/presentation oriented with no explicit runtime-behavior signal."
         ]
 
-    if status == "A" and file_role not in _DIRECT_RUNTIME_ROLES:
+    if status == "A" and file_role not in _DIRECT_BEHAVIOR_ROLES:
         return False, ["File addition has no explicit behavior-bearing signal yet."]
 
     return False, ["No explicit behavior-bearing rule matched."]
@@ -176,7 +209,7 @@ def derive_change_kind(
 
     if not is_behavioral and (
         _all_annotation_only(semantic_changes)
-        or file_role in {_CORE_ROLE, _SETTINGS_ROLE, _PROMPT_ROLE}
+        or file_role in {_CONTRACT_ROLE, _CONFIG_ROLE, _PROMPT_ROLE}
     ):
         return "schema_only"
 

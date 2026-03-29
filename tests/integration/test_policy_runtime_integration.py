@@ -5,7 +5,7 @@ from pathlib import Path
 from bloom.app import run_review_job
 from bloom.models import LlmTarget, ReviewLlmTargets
 from bloom.policy import classify_path, resolve_review_policy
-from bloom.roles import RUNTIME_ORCHESTRATION
+from bloom.roles import WORKFLOW_ORCHESTRATION
 from bloom.settings import BloomSettings
 from tests.helpers.fixture_repos import copy_fixture_repo, init_git_repo
 
@@ -33,7 +33,7 @@ def test_run_review_job_resolves_and_threads_repo_local_policy_for_fixture_repo(
     settings = BloomSettings(
         default_llm="gemini:gemini-2.5-flash",
         settings_rules=[
-            {"match_type": "glob", "pattern": "src/**", "role": "settings_source"},
+            {"match_type": "glob", "pattern": "src/**", "role": "domain_logic"},
         ],
         analysis_exclude_roots=["cache"],
         analysis_exclude_globs=["**/*.snap"],
@@ -89,13 +89,13 @@ def test_run_review_job_resolves_and_threads_repo_local_policy_for_fixture_repo(
     assert captured["analysis_repo_root"] == repo_root
     assert captured["analysis_policy"] == run.policy
     assert captured["packet_policy"] == run.policy
-    assert [rule.role for rule in run.policy.repo_rules] == ["service_source"]
-    assert [rule.role for rule in run.policy.settings_rules] == ["settings_source"]
+    assert [rule.role for rule in run.policy.repo_rules] == ["domain_logic"]
+    assert [rule.role for rule in run.policy.settings_rules] == ["domain_logic"]
     assert run.policy.analysis_exclude_roots[-2:] == ["cache", "tmp"]
     assert run.policy.analysis_exclude_globs == ["**/*.snap", "**/*.service.snap"]
     assert "src" in run.policy.source_root_candidates
     assert "tests" in run.policy.test_root_candidates
-    assert classify_path("src/service.py", run.policy) == RUNTIME_ORCHESTRATION
+    assert classify_path("src/service.py", run.policy) == WORKFLOW_ORCHESTRATION
 
 
 def test_custom_role_fixture_resolves_repo_defined_roles(tmp_path: Path) -> None:
@@ -104,9 +104,9 @@ def test_custom_role_fixture_resolves_repo_defined_roles(tmp_path: Path) -> None
 
     policy = resolve_review_policy(repo_root, BloomSettings())
 
-    assert classify_path("src/bootstrap.py", policy) == RUNTIME_ORCHESTRATION
-    assert classify_path("src/ingest/parse.py", policy) == "ingestion_layer"
-    assert classify_path("src/serve/handler.py", policy) == "serving_layer"
+    assert classify_path("src/bootstrap.py", policy) == WORKFLOW_ORCHESTRATION
+    assert classify_path("src/ingest/parse.py", policy) == "domain_logic"
+    assert classify_path("src/serve/handler.py", policy) == "interface_layer"
 
 
 def test_conflicting_rules_fixture_proves_precedence_and_first_match(tmp_path: Path) -> None:
@@ -115,14 +115,14 @@ def test_conflicting_rules_fixture_proves_precedence_and_first_match(tmp_path: P
 
     settings = BloomSettings(
         settings_rules=[
-            {"match_type": "glob", "pattern": "src/**", "role": "settings_source"},
-            {"match_type": "glob", "pattern": "tools/**", "role": "settings_first"},
-            {"match_type": "glob", "pattern": "tools/**", "role": "settings_second"},
+            {"match_type": "glob", "pattern": "src/**", "role": "domain_logic"},
+            {"match_type": "glob", "pattern": "tools/**", "role": "configuration"},
+            {"match_type": "glob", "pattern": "tools/**", "role": "persistence"},
         ],
     )
     policy = resolve_review_policy(repo_root, settings)
 
-    assert classify_path("src/special/entry.py", policy) == "exact_special"
-    assert classify_path("src/special/helper.py", policy) == "repo_first"
-    assert classify_path("src/other.py", policy) == "repo_general"
-    assert classify_path("tools/build.py", policy) == "settings_first"
+    assert classify_path("src/special/entry.py", policy) == "application_entrypoint"
+    assert classify_path("src/special/helper.py", policy) == "domain_logic"
+    assert classify_path("src/other.py", policy) == "general_source"
+    assert classify_path("tools/build.py", policy) == "configuration"

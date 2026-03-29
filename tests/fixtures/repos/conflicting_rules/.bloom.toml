@@ -4,17 +4,17 @@ analysis_exclude_globs = ["**/*.precedence.snap"]
 [[repo_rules]]
 match_type = "glob"
 pattern = "src/special/**"
-role = "repo_first"
+role = "domain_logic"
 
 [[repo_rules]]
 match_type = "glob"
 pattern = "src/special/**"
-role = "repo_second"
+role = "integration_adapter"
 
 [[repo_rules]]
 match_type = "glob"
 pattern = "src/**"
-role = "repo_general"
+role = "general_source"
 
 [exact_path_overrides]
-"src/special/entry.py" = "exact_special"
+"src/special/entry.py" = "application_entrypoint"

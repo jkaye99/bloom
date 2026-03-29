@@ -4,12 +4,13 @@ import re
 
 from .models import FileImpact, ReviewFinding, ReviewPacket, ReviewResult
 from .roles import (
-    CORE_CONTRACT,
+    ANALYSIS_ENGINE,
+    CONFIGURATION,
+    DATA_CONTRACT,
+    INTEGRATION_ADAPTER,
     PACKAGE_BOUNDARY,
     PERSISTENCE,
     PROMPT_CONTRACT,
-    PROVIDER_BEHAVIOR,
-    SETTINGS_CONFIGURATION,
 )
 from .utils import dedupe_keep_order, finding_entry_key, group_impacts_by_entry
 
@@ -77,12 +78,13 @@ _CONCRETE_SEMANTIC_CHANGE_KINDS = {
     "file_deleted",
 }
 _GENERIC_CAUTION_FILE_ROLES = {
-    CORE_CONTRACT,
-    PROVIDER_BEHAVIOR,
+    DATA_CONTRACT,
+    INTEGRATION_ADAPTER,
     PERSISTENCE,
-    SETTINGS_CONFIGURATION,
+    CONFIGURATION,
     PROMPT_CONTRACT,
     PACKAGE_BOUNDARY,
+    ANALYSIS_ENGINE,
 }
 _PATH_RE = re.compile(r"([A-Za-z0-9_./-]+\.[A-Za-z0-9_]+)")
 

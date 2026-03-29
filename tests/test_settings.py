@@ -120,7 +120,7 @@ def test_load_settings_reads_environment_fresh_each_time(monkeypatch) -> None:
 def test_bloom_settings_builds_review_policy_with_settings_overlays() -> None:
     settings = BloomSettings(
         settings_rules=[
-            {"match_type": "glob", "pattern": "services/**", "role": "service_layer"},
+            {"match_type": "glob", "pattern": "services/**", "role": "domain_logic"},
         ],
         analysis_exclude_roots=["tmp", "coverage"],
         analysis_exclude_globs=["**/*.snap"],
@@ -130,7 +130,7 @@ def test_bloom_settings_builds_review_policy_with_settings_overlays() -> None:
 
     policy = settings.to_review_policy()
 
-    assert [rule.role for rule in policy.settings_rules] == ["service_layer"]
+    assert [rule.role for rule in policy.settings_rules] == ["domain_logic"]
     assert "coverage" in policy.analysis_exclude_roots
     assert policy.analysis_exclude_roots[-1] == "tmp"
     assert policy.analysis_exclude_globs == ["**/*.snap"]
@@ -138,3 +138,20 @@ def test_bloom_settings_builds_review_policy_with_settings_overlays() -> None:
     assert policy.source_root_candidates[-1] == "services"
     assert policy.test_root_candidates == ["tests", "test", "spec"]
     assert policy.builtin_rules
+
+
+def test_bloom_settings_exposes_settings_policy_layer_without_builtins() -> None:
+    settings = BloomSettings(
+        settings_rules=[
+            {"match_type": "glob", "pattern": "services/**", "role": "domain_logic"},
+        ],
+        analysis_exclude_roots=["tmp"],
+        source_root_candidates=["services"],
+    )
+
+    policy = settings.settings_policy_layer()
+
+    assert [rule.role for rule in policy.settings_rules] == ["domain_logic"]
+    assert policy.analysis_exclude_roots == ["tmp"]
+    assert policy.source_root_candidates == ["services"]
+    assert policy.builtin_rules == []

@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 import argparse
+import sys
 
 from .app import run_review_job
+from .commands.classify import run_classify
+from .commands.explain_policy import run_explain_policy
+from .commands.init import run_init_command
 from .models import LlmTarget, ReviewLlmTargets
 from .outputs import print_summary, write_outputs
 from .providers.errors import ProviderError
 from .settings import load_settings
+
+
+_POLICY_COMMANDS = {"init", "classify", "explain-policy"}
 
 
 def _parse_llm(value: str) -> LlmTarget:
@@ -16,7 +23,40 @@ def _parse_llm(value: str) -> LlmTarget:
         raise argparse.ArgumentTypeError(str(e)) from e
 
 
-def main(argv: list[str] | None = None) -> None:
+def _run_policy_command(argv: list[str], *, settings) -> None:
+    command = argv[0]
+
+    if command == "init":
+        run_init_command(argv[1:], settings=settings)
+        return
+
+    if command == "classify":
+        parser = argparse.ArgumentParser(prog="bloom classify", description="Show how Bloom classifies a single file")
+        parser.add_argument("path", help="Repo-relative path to classify")
+        parser.add_argument(
+            "--repo",
+            default=".",
+            help="Repository root or any path inside the repository",
+        )
+        args = parser.parse_args(argv[1:])
+        run_classify(repo=args.repo, path=args.path, settings=settings)
+        return
+
+    if command == "explain-policy":
+        parser = argparse.ArgumentParser(prog="bloom explain-policy", description="Show the resolved policy layers for this repository")
+        parser.add_argument(
+            "--repo",
+            default=".",
+            help="Repository root or any path inside the repository",
+        )
+        args = parser.parse_args(argv[1:])
+        run_explain_policy(repo=args.repo, settings=settings)
+        return
+
+    raise SystemExit(f"Unknown Bloom command: {command}")
+
+
+def _run_review_cli(argv: list[str] | None = None) -> None:
     settings = load_settings()
 
     parser = argparse.ArgumentParser(description="First-pass PR reviewer")
@@ -162,6 +202,17 @@ def main(argv: list[str] | None = None) -> None:
         packet_out=args.packet_out,
         debug_llm_out=args.debug_llm_out,
     )
+
+
+def main(argv: list[str] | None = None) -> None:
+    settings = load_settings()
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+
+    if raw_argv and raw_argv[0] in _POLICY_COMMANDS:
+        _run_policy_command(raw_argv, settings=settings)
+        return
+
+    _run_review_cli(raw_argv)
 
 
 if __name__ == "__main__":

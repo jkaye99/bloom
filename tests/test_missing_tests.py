@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import pytest
+from pydantic import ValidationError
+
 from bloom.missing_tests import synthesize_missing_tests
 from bloom.models import ChangedFile, FileImpact, ReviewPacket, SemanticChange
 
@@ -26,7 +29,7 @@ def test_synthesize_missing_tests_skips_optional_runtime_plumbing_signature_chan
     impact = FileImpact(
         path="bloom/app.py",
         change_origin="committed",
-        file_role="runtime_orchestration",
+        file_role="workflow_orchestration",
         change_kind="behavior_update",
         is_behavioral=True,
         behavior_reasons=["Non-annotation signature changes can alter callers or runtime behavior."],
@@ -53,7 +56,7 @@ def test_synthesize_missing_tests_keeps_behavioral_runtime_change_without_relate
     impact = FileImpact(
         path="bloom/app.py",
         change_origin="committed",
-        file_role="runtime_orchestration",
+        file_role="workflow_orchestration",
         change_kind="behavior_update",
         is_behavioral=True,
         behavior_reasons=["Changed file sits on a behavior-bearing runtime boundary."],
@@ -75,29 +78,26 @@ def test_synthesize_missing_tests_keeps_behavioral_runtime_change_without_relate
     assert result[0].file == "bloom/app.py"
 
 
-def test_synthesize_missing_tests_ignores_unknown_custom_role_gracefully() -> None:
-    impact = FileImpact(
-        path="src/serve/handler.py",
-        change_origin="committed",
-        file_role="serving_layer",
-        change_kind="behavior_update",
-        is_behavioral=True,
-        behavior_reasons=["Changed file sits on a custom serving boundary."],
-        review_focus_score=7,
-        risk_score=5,
-        semantic_changes=[
-            SemanticChange(
-                kind="item_added",
-                item_kind="Function",
-                item_name="handle_request",
-                detail="New function added.",
-            )
-        ],
-    )
-
-    result = synthesize_missing_tests(make_packet([impact]), [])
-
-    assert result == []
+def test_file_impact_rejects_unknown_file_role() -> None:
+    with pytest.raises(ValidationError):
+        FileImpact(
+            path="src/serve/handler.py",
+            change_origin="committed",
+            file_role="serving_layer",
+            change_kind="behavior_update",
+            is_behavioral=True,
+            behavior_reasons=["Changed file sits on a custom serving boundary."],
+            review_focus_score=7,
+            risk_score=5,
+            semantic_changes=[
+                SemanticChange(
+                    kind="item_added",
+                    item_kind="Function",
+                    item_name="handle_request",
+                    detail="New function added.",
+                )
+            ],
+        )
 
 
 def test_synthesize_missing_tests_respects_change_origin_specific_related_tests() -> None:

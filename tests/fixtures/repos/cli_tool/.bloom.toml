@@ -6,7 +6,7 @@ test_root_candidates = ["tests"]
 [[repo_rules]]
 match_type = "glob"
 pattern = "app/**"
-role = "tooling_source"
+role = "tooling_automation"
 
 [exact_path_overrides]
-"app/main.py" = "runtime_orchestration"
+"app/main.py" = "workflow_orchestration"

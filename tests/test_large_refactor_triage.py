@@ -25,31 +25,31 @@ def test_large_refactor_triage_enables_at_thresholds() -> None:
     impacts = [
         _impact(
             "bloom/models.py",
-            file_role="core_contract",
+            file_role="data_contract",
             cluster_id="cluster:core",
             is_behavioral=True,
         ),
         _impact(
             "bloom/app.py",
-            file_role="runtime_orchestration",
+            file_role="workflow_orchestration",
             cluster_id="cluster:runtime",
             is_behavioral=True,
         ),
         _impact(
             "bloom/providers/gemini.py",
-            file_role="provider_behavior",
+            file_role="integration_adapter",
             cluster_id="cluster:provider",
             is_behavioral=True,
         ),
         _impact(
             "bloom/settings.py",
-            file_role="settings_configuration",
+            file_role="configuration",
             cluster_id="cluster:settings",
             is_behavioral=False,
         ),
         _impact(
             "bloom/analysis/review_facts.py",
-            file_role="analysis_boundary",
+            file_role="analysis_engine",
             cluster_id="cluster:analysis",
             is_behavioral=True,
         ),
@@ -82,12 +82,12 @@ def test_large_refactor_triage_enables_at_thresholds() -> None:
     assert triage.distinct_cluster_count == 8
     assert triage.behavioral_file_count == 4
     assert triage.representative_roles == [
-        "core_contract",
-        "runtime_orchestration",
-        "provider_behavior",
-        "settings_configuration",
+        "data_contract",
+        "workflow_orchestration",
+        "integration_adapter",
+        "configuration",
         "persistence",
-        "analysis_boundary",
+        "analysis_engine",
         "test_support",
     ]
     assert triage.reasons == [
@@ -108,11 +108,11 @@ def test_large_refactor_triage_stays_standard_below_file_count_threshold() -> No
         )
         for index, role in enumerate(
             [
-                "core_contract",
-                "runtime_orchestration",
-                "provider_behavior",
-                "settings_configuration",
-                "analysis_boundary",
+                "data_contract",
+                "workflow_orchestration",
+                "integration_adapter",
+                "configuration",
+                "analysis_engine",
                 "test_support",
                 "general_source",
             ]
@@ -128,11 +128,11 @@ def test_large_refactor_triage_stays_standard_below_file_count_threshold() -> No
     assert triage.distinct_cluster_count == 7
     assert triage.behavioral_file_count == 3
     assert triage.representative_roles == [
-        "core_contract",
-        "runtime_orchestration",
-        "provider_behavior",
-        "settings_configuration",
-        "analysis_boundary",
+        "data_contract",
+        "workflow_orchestration",
+        "integration_adapter",
+        "configuration",
+        "analysis_engine",
         "test_support",
     ]
     assert triage.reasons == []
@@ -142,7 +142,7 @@ def test_large_refactor_triage_requires_two_supporting_signals_beyond_file_count
     impacts = [
         _impact(
             f"bloom/runtime_{index}.py",
-            file_role="runtime_orchestration",
+            file_role="workflow_orchestration",
             cluster_id="cluster:runtime",
             is_behavioral=index < 3,
         )
@@ -157,7 +157,7 @@ def test_large_refactor_triage_requires_two_supporting_signals_beyond_file_count
     assert triage.distinct_role_count == 1
     assert triage.distinct_cluster_count == 1
     assert triage.behavioral_file_count == 3
-    assert triage.representative_roles == ["runtime_orchestration"]
+    assert triage.representative_roles == ["workflow_orchestration"]
     assert triage.reasons == []
 
 
@@ -171,13 +171,13 @@ def test_large_refactor_triage_represents_only_touched_roles_in_canonical_order(
         ),
         _impact(
             "bloom/settings.py",
-            file_role="settings_configuration",
+            file_role="configuration",
             cluster_id="cluster:settings",
             is_behavioral=True,
         ),
         _impact(
             "bloom/app.py",
-            file_role="runtime_orchestration",
+            file_role="workflow_orchestration",
             cluster_id="cluster:runtime",
             is_behavioral=True,
         ),
@@ -189,19 +189,19 @@ def test_large_refactor_triage_represents_only_touched_roles_in_canonical_order(
         ),
         _impact(
             "bloom/providers/gemini.py",
-            file_role="provider_behavior",
+            file_role="integration_adapter",
             cluster_id="cluster:provider",
             is_behavioral=True,
         ),
         _impact(
             "bloom/analysis/review_facts.py",
-            file_role="analysis_boundary",
+            file_role="analysis_engine",
             cluster_id="cluster:analysis",
             is_behavioral=False,
         ),
         _impact(
             "bloom/analysis/packet_builder.py",
-            file_role="analysis_boundary",
+            file_role="analysis_engine",
             cluster_id="cluster:analysis-2",
             is_behavioral=True,
         ),
@@ -219,18 +219,18 @@ def test_large_refactor_triage_represents_only_touched_roles_in_canonical_order(
     assert triage.enabled is True
     assert triage.role_buckets_touched == [
         "general_source",
-        "settings_configuration",
-        "runtime_orchestration",
+        "configuration",
+        "workflow_orchestration",
         "test_support",
-        "provider_behavior",
-        "analysis_boundary",
+        "integration_adapter",
+        "analysis_engine",
         "persistence",
     ]
     assert triage.representative_roles == [
-        "runtime_orchestration",
-        "provider_behavior",
-        "settings_configuration",
+        "workflow_orchestration",
+        "integration_adapter",
+        "configuration",
         "persistence",
-        "analysis_boundary",
+        "analysis_engine",
         "test_support",
     ]

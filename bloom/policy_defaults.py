@@ -2,15 +2,19 @@ from __future__ import annotations
 
 from bloom.policy import ReviewPolicy, RoleRule
 from bloom.roles import (
-    ANALYSIS_BOUNDARY,
-    CORE_CONTRACT,
+    ANALYSIS_ENGINE,
+    APPLICATION_ENTRYPOINT,
+    CONFIGURATION,
+    DATA_CONTRACT,
+    INTEGRATION_ADAPTER,
+    INTERFACE_LAYER,
     PACKAGE_BOUNDARY,
     PERSISTENCE,
     PROMPT_CONTRACT,
-    PROVIDER_BEHAVIOR,
-    RUNTIME_ORCHESTRATION,
-    SETTINGS_CONFIGURATION,
     TEST_SUPPORT,
+    TOOLING_AUTOMATION,
+    UI_PRESENTATION,
+    WORKFLOW_ORCHESTRATION,
 )
 
 
@@ -59,43 +63,60 @@ _BUILTIN_RULES = [
     RoleRule(match_type="glob", pattern="**/index.tsx", role=PACKAGE_BOUNDARY),
     RoleRule(match_type="glob", pattern="**/index.js", role=PACKAGE_BOUNDARY),
     RoleRule(match_type="glob", pattern="**/index.jsx", role=PACKAGE_BOUNDARY),
-    RoleRule(match_type="glob", pattern="providers/**", role=PROVIDER_BEHAVIOR),
-    RoleRule(match_type="glob", pattern="**/providers/**", role=PROVIDER_BEHAVIOR),
+    RoleRule(match_type="glob", pattern="providers/**", role=INTEGRATION_ADAPTER),
+    RoleRule(match_type="glob", pattern="**/providers/**", role=INTEGRATION_ADAPTER),
     RoleRule(match_type="glob", pattern="prompts/**", role=PROMPT_CONTRACT),
     RoleRule(match_type="glob", pattern="**/prompts/**", role=PROMPT_CONTRACT),
-    RoleRule(match_type="glob", pattern="analysis/**", role=ANALYSIS_BOUNDARY),
-    RoleRule(match_type="glob", pattern="**/analysis/**", role=ANALYSIS_BOUNDARY),
+    RoleRule(match_type="glob", pattern="analysis/**", role=ANALYSIS_ENGINE),
+    RoleRule(match_type="glob", pattern="**/analysis/**", role=ANALYSIS_ENGINE),
+    RoleRule(match_type="glob", pattern="templates/**", role=UI_PRESENTATION),
+    RoleRule(match_type="glob", pattern="**/templates/**", role=UI_PRESENTATION),
+    RoleRule(match_type="glob", pattern="components/**", role=UI_PRESENTATION),
+    RoleRule(match_type="glob", pattern="**/components/**", role=UI_PRESENTATION),
+    RoleRule(match_type="glob", pattern="views/**", role=UI_PRESENTATION),
+    RoleRule(match_type="glob", pattern="**/views/**", role=UI_PRESENTATION),
+    RoleRule(match_type="glob", pattern="scripts/**", role=TOOLING_AUTOMATION),
+    RoleRule(match_type="glob", pattern="**/scripts/**", role=TOOLING_AUTOMATION),
+    RoleRule(match_type="glob", pattern="tools/**", role=TOOLING_AUTOMATION),
+    RoleRule(match_type="glob", pattern="**/tools/**", role=TOOLING_AUTOMATION),
+    RoleRule(match_type="glob", pattern="migrations/**", role=TOOLING_AUTOMATION),
+    RoleRule(match_type="glob", pattern="**/migrations/**", role=TOOLING_AUTOMATION),
+    RoleRule(match_type="glob", pattern="alembic/**", role=TOOLING_AUTOMATION),
+    RoleRule(match_type="glob", pattern="**/alembic/**", role=TOOLING_AUTOMATION),
     RoleRule(
         match_type="regex",
         pattern=r"(^|/)(__main__|main|cli|manage)\.(py|rs|ts|js)$",
-        role=RUNTIME_ORCHESTRATION,
+        role=APPLICATION_ENTRYPOINT,
     ),
     RoleRule(
         match_type="regex",
         pattern=r"(^|/).*(runtime|runner|workflow|pipeline|orchestr).*$",
-        role=RUNTIME_ORCHESTRATION,
+        role=WORKFLOW_ORCHESTRATION,
     ),
     RoleRule(
         match_type="regex",
-        pattern=r"(^|/).*(memory|state|store|cache|persist).*$",
+        pattern=r"(^|/).*(route|routes|controller|controllers|handler|handlers|endpoint|endpoints).*$",
+        role=INTERFACE_LAYER,
+    ),
+    RoleRule(
+        match_type="regex",
+        pattern=r"(^|/).*(memory|state|store|cache|persist|repository|repositories).*$",
         role=PERSISTENCE,
     ),
     RoleRule(
         match_type="regex",
         pattern=r"(^|/).*(settings|config|options|defaults|env|environment).*$",
-        role=SETTINGS_CONFIGURATION,
+        role=CONFIGURATION,
     ),
-    RoleRule(match_type="glob", pattern="**/models.py", role=CORE_CONTRACT),
-    RoleRule(match_type="glob", pattern="**/schema.py", role=CORE_CONTRACT),
-    RoleRule(match_type="glob", pattern="**/types.py", role=CORE_CONTRACT),
-    RoleRule(match_type="glob", pattern="**/contracts.py", role=CORE_CONTRACT),
+    RoleRule(match_type="glob", pattern="**/models.py", role=DATA_CONTRACT),
+    RoleRule(match_type="glob", pattern="**/schema.py", role=DATA_CONTRACT),
+    RoleRule(match_type="glob", pattern="**/types.py", role=DATA_CONTRACT),
+    RoleRule(match_type="glob", pattern="**/contracts.py", role=DATA_CONTRACT),
 ]
-
 
 
 def builtin_role_rules() -> list[RoleRule]:
     return list(_BUILTIN_RULES)
-
 
 
 def builtin_default_policy() -> ReviewPolicy:
