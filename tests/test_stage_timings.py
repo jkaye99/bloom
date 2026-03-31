@@ -3,13 +3,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from bloom.models import ReviewResult, ScholarResult, ScoutResult
+from bloom.models import ReviewResult, ScholarResult, ScoutResult, AnalysisHealth
 from bloom.review import run_review_pipeline
-
-
-# ---------------------------------------------------------------------------
-# Timing capture in run_review_pipeline
-# ---------------------------------------------------------------------------
 
 
 def _make_stub_pipeline(monkeypatch):
@@ -96,11 +91,6 @@ def test_stage_timings_are_non_negative_floats(monkeypatch) -> None:
         assert t >= 0.0, f"{stage} timing is negative: {t}"
 
 
-# ---------------------------------------------------------------------------
-# print_summary timing output
-# ---------------------------------------------------------------------------
-
-
 def _make_run(stage_timings: dict) -> SimpleNamespace:
     from pathlib import Path
 
@@ -108,7 +98,10 @@ def _make_run(stage_timings: dict) -> SimpleNamespace:
         repo_root=Path("/repo"),
         branch="main",
         mode="all",
-        packet=SimpleNamespace(packet_profile="standard"),
+        packet=SimpleNamespace(
+            packet_profile="standard",
+            analysis_health=AnalysisHealth(),
+        ),
         base_ref="main",
         head_ref="HEAD",
         merge_base="abc123",

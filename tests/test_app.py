@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -106,7 +107,7 @@ def test_run_review_job_success_with_explicit_base(
         lambda state: memory_summary,
     )
 
-    def fake_build_review_packet(**kwargs):
+    def fake_build_analysis_run(**kwargs):
         assert kwargs["repo_root"] == tmp_path
         assert kwargs["base_ref"] == "develop"
         assert kwargs["merge_base"] == "merge-base-123"
@@ -114,9 +115,9 @@ def test_run_review_job_success_with_explicit_base(
         assert kwargs["head_ref"] == "HEAD"
         assert kwargs["review_mode"] == "branch"
         assert kwargs["architectural_memory"].runs == memory_summary["runs"]
-        return packet
+        return SimpleNamespace(packet=packet)
 
-    monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
+    monkeypatch.setattr(app_module, "build_analysis_run", fake_build_analysis_run)
 
     created_providers: list[tuple[str, str]] = []
 
@@ -219,12 +220,12 @@ def test_run_review_job_accepts_explicit_policy_injection(
         captured["analysis_policy"] = policy
         return None
 
-    def fake_build_review_packet(**kwargs):
+    def fake_build_analysis_run(**kwargs):
         captured["packet_policy"] = kwargs["policy"]
-        return packet
+        return SimpleNamespace(packet=packet)
 
     monkeypatch.setattr(app_module, "build_analysis_config", fake_build_analysis_config)
-    monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
+    monkeypatch.setattr(app_module, "build_analysis_run", fake_build_analysis_run)
     monkeypatch.setattr(app_module, "create_provider_for_target", lambda target, settings=None: object())
     monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
     monkeypatch.setattr(app_module, "update_memory", lambda repo_root, state, packet_obj, result: None)
@@ -272,11 +273,11 @@ def test_run_review_job_uses_detected_base_for_branch_mode(
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
     packet_kwargs: dict[str, object] = {}
 
-    def fake_build_review_packet(**kwargs):
+    def fake_build_analysis_run(**kwargs):
         packet_kwargs.update(kwargs)
-        return packet
+        return SimpleNamespace(packet=packet)
 
-    monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
+    monkeypatch.setattr(app_module, "build_analysis_run", fake_build_analysis_run)
     monkeypatch.setattr(
         app_module,
         "create_provider_for_target",
@@ -383,12 +384,12 @@ def test_run_review_job_staged_mode_uses_not_used_base_when_detection_fails(
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
 
-    def fake_build_review_packet(**kwargs):
+    def fake_build_analysis_run(**kwargs):
         assert kwargs["base_ref"] == "(not used)"
         assert kwargs["merge_base"] == "(not used)"
-        return packet
+        return SimpleNamespace(packet=packet)
 
-    monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
+    monkeypatch.setattr(app_module, "build_analysis_run", fake_build_analysis_run)
     monkeypatch.setattr(
         app_module,
         "create_provider_for_target",
@@ -444,12 +445,12 @@ def test_run_review_job_unstaged_mode_uses_not_used_base_when_detection_fails(
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
 
-    def fake_build_review_packet(**kwargs):
+    def fake_build_analysis_run(**kwargs):
         assert kwargs["base_ref"] == "(not used)"
         assert kwargs["merge_base"] == "(not used)"
-        return packet
+        return SimpleNamespace(packet=packet)
 
-    monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
+    monkeypatch.setattr(app_module, "build_analysis_run", fake_build_analysis_run)
     monkeypatch.setattr(
         app_module,
         "create_provider_for_target",
@@ -515,7 +516,7 @@ def test_run_review_job_per_stage_override(
     monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: changed_files)
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
-    monkeypatch.setattr(app_module, "build_review_packet", lambda **kwargs: packet)
+    monkeypatch.setattr(app_module, "build_analysis_run", lambda **kwargs: SimpleNamespace(packet=packet))
     monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
     monkeypatch.setattr(
         app_module,
@@ -570,7 +571,7 @@ def test_run_review_job_uses_default_llm_targets_when_not_provided(
     monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: changed_files)
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
-    monkeypatch.setattr(app_module, "build_review_packet", lambda **kwargs: packet)
+    monkeypatch.setattr(app_module, "build_analysis_run", lambda **kwargs: SimpleNamespace(packet=packet))
     monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
     monkeypatch.setattr(
         app_module,
@@ -647,11 +648,11 @@ def test_run_review_job_threads_explicit_head_for_ref_mode(
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
     packet_kwargs: dict[str, object] = {}
 
-    def fake_build_review_packet(**kwargs):
+    def fake_build_analysis_run(**kwargs):
         packet_kwargs.update(kwargs)
-        return packet
+        return SimpleNamespace(packet=packet)
 
-    monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
+    monkeypatch.setattr(app_module, "build_analysis_run", fake_build_analysis_run)
     monkeypatch.setattr(app_module, "create_provider_for_target", lambda target, settings=None: object())
     monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
     monkeypatch.setattr(app_module, "update_memory", lambda repo_root, state, packet_obj, result: None)
@@ -689,7 +690,7 @@ def test_run_review_job_forwards_quiet_to_progress_reporter(
     monkeypatch.setattr(app_module, "collect_changes", lambda repo_root, **kwargs: changed_files)
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
-    monkeypatch.setattr(app_module, "build_review_packet", lambda **kwargs: packet)
+    monkeypatch.setattr(app_module, "build_analysis_run", lambda **kwargs: SimpleNamespace(packet=packet))
     monkeypatch.setattr(app_module, "create_provider_for_target", lambda target, settings=None: object())
     monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
     monkeypatch.setattr(app_module, "update_memory", lambda repo_root, state, packet_obj, result: None)

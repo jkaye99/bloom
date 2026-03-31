@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -70,12 +71,12 @@ def test_run_review_job_builds_and_passes_analysis_config_by_default(
 
     monkeypatch.setattr(app_module, "build_analysis_config", fake_build_analysis_config)
 
-    def fake_build_review_packet(**kwargs):
+    def fake_build_analysis_run(**kwargs):
         assert kwargs["analysis_config"] is sentinel_config
         assert kwargs["policy"] is sentinel_policy
-        return packet
+        return SimpleNamespace(packet=packet)
 
-    monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
+    monkeypatch.setattr(app_module, "build_analysis_run", fake_build_analysis_run)
     monkeypatch.setattr(app_module, "create_provider_for_target", lambda target, settings=None: object())
     monkeypatch.setattr(app_module, "run_review_pipeline", _simple_pipeline)
     monkeypatch.setattr(

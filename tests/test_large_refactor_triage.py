@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from bloom.analysis.packet_builder import _build_large_refactor_triage
+from bloom.analysis.packet_summary import build_large_refactor_triage
 from bloom.models import FileImpact
 
 
@@ -73,7 +73,7 @@ def test_large_refactor_triage_enables_at_thresholds() -> None:
         ),
     ]
 
-    triage_mode, triage = _build_large_refactor_triage(impacts)
+    triage_mode, triage = build_large_refactor_triage(impacts)
 
     assert triage_mode == "large_refactor"
     assert triage.enabled is True
@@ -119,7 +119,7 @@ def test_large_refactor_triage_stays_standard_below_file_count_threshold() -> No
         )
     ]
 
-    triage_mode, triage = _build_large_refactor_triage(impacts)
+    triage_mode, triage = build_large_refactor_triage(impacts)
 
     assert triage_mode == "standard"
     assert triage.enabled is False
@@ -149,7 +149,7 @@ def test_large_refactor_triage_requires_two_supporting_signals_beyond_file_count
         for index in range(8)
     ]
 
-    triage_mode, triage = _build_large_refactor_triage(impacts)
+    triage_mode, triage = build_large_refactor_triage(impacts)
 
     assert triage_mode == "standard"
     assert triage.enabled is False
@@ -213,7 +213,7 @@ def test_large_refactor_triage_represents_only_touched_roles_in_canonical_order(
         ),
     ]
 
-    triage_mode, triage = _build_large_refactor_triage(impacts)
+    triage_mode, triage = build_large_refactor_triage(impacts)
 
     assert triage_mode == "large_refactor"
     assert triage.enabled is True

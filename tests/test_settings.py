@@ -56,6 +56,7 @@ def test_bloom_settings_reads_top_level_env(monkeypatch) -> None:
     monkeypatch.setenv("BLOOM_DEFAULT_LLM", "gemini:gemini-2.5-flash")
     monkeypatch.setenv("BLOOM_INCLUDE_LOCKFILES", "true")
     monkeypatch.setenv("BLOOM_JSON_OUT", "custom-review.json")
+    monkeypatch.setenv("BLOOM_TRACE_OUT", "review-trace.json")
     monkeypatch.setenv("BLOOM_SOURCE_ROOT_CANDIDATES", '["services"]')
     monkeypatch.setenv("BLOOM_TEST_ROOT_CANDIDATES", '["spec"]')
 
@@ -64,6 +65,7 @@ def test_bloom_settings_reads_top_level_env(monkeypatch) -> None:
     assert settings.default_llm == LlmTarget(provider="gemini", model="gemini-2.5-flash")
     assert settings.include_lockfiles is True
     assert settings.json_out == "custom-review.json"
+    assert settings.trace_out == "review-trace.json"
     assert settings.source_root_candidates == ["services"]
     assert settings.test_root_candidates == ["spec"]
 

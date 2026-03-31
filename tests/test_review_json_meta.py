@@ -63,7 +63,22 @@ def test_build_review_json_includes_meta_stage_timings(tmp_path: Path) -> None:
     data = json.loads(_build_review_json(run))
 
     assert data == {
-        "meta": {"stage_timings": {"scout": 0.8, "scholar": 6.2, "scribe": 3.1}},
+        "meta": {
+            "stage_timings": {"scout": 0.8, "scholar": 6.2, "scribe": 3.1},
+            "analysis_health": {
+                "changed_file_count": 0,
+                "neighbor_file_count": 0,
+                "degraded_changed_file_count": 0,
+                "degraded_neighbor_file_count": 0,
+                "raw_fallback_count": 0,
+                "unavailable_count": 0,
+                "unavailable_changed_file_count": 0,
+                "issue_counts_by_code": {},
+                "issue_counts_by_stage": {},
+                "inline_comment_safe": True,
+                "summary_warning": None,
+            },
+        },
         "summary": "looks good",
         "overall_risk": "low",
         "findings": [],
@@ -76,7 +91,22 @@ def test_build_review_json_includes_empty_meta_when_no_stage_timings(tmp_path: P
     run = _make_run(tmp_path)
     data = json.loads(_build_review_json(run))
 
-    assert data["meta"] == {"stage_timings": {}}
+    assert data["meta"] == {
+        "stage_timings": {},
+        "analysis_health": {
+            "changed_file_count": 0,
+            "neighbor_file_count": 0,
+            "degraded_changed_file_count": 0,
+            "degraded_neighbor_file_count": 0,
+            "raw_fallback_count": 0,
+            "unavailable_count": 0,
+            "unavailable_changed_file_count": 0,
+            "issue_counts_by_code": {},
+            "issue_counts_by_stage": {},
+            "inline_comment_safe": True,
+            "summary_warning": None,
+        },
+    }
 
 
 def test_write_outputs_review_json_uses_review_artifact_payload(tmp_path: Path) -> None:

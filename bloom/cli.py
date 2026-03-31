@@ -140,6 +140,11 @@ def _run_review_cli(argv: list[str] | None = None) -> None:
         help="Path to write scout/scholar intermediate outputs",
     )
     parser.add_argument(
+        "--trace-out",
+        default=settings.trace_out,
+        help="Optional path to write a trace-ready explainability artifact",
+    )
+    parser.add_argument(
         "--packet-profile",
         choices=["lean", "standard", "deep"],
         default=settings.packet_profile,
@@ -193,6 +198,7 @@ def _run_review_cli(argv: list[str] | None = None) -> None:
         md_out=args.md_out,
         packet_out=args.packet_out,
         debug_llm_out=args.debug_llm_out,
+        trace_out=args.trace_out,
     )
 
     print_summary(
@@ -201,6 +207,7 @@ def _run_review_cli(argv: list[str] | None = None) -> None:
         md_out=args.md_out,
         packet_out=args.packet_out,
         debug_llm_out=args.debug_llm_out,
+        trace_out=args.trace_out,
     )
 
 
