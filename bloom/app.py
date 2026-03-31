@@ -4,7 +4,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .analysis.lorekeeper_adapter import build_analysis_config
-from .analysis.packet_builder import build_review_packet
+from .analysis.packet_builder import build_analysis_run
+from .analysis.pipeline import AnalysisRun
 from .git_tools import (
     GitError,
     collect_changes,
@@ -14,10 +15,12 @@ from .git_tools import (
     get_merge_base,
 )
 from .memory import load_memory, summarize_memory, update_memory
+from .memory_policy import should_update_memory
 from .models import (
     ChangedFile,
     LlmTarget,
     MemorySummary,
+    MemoryUpdatePolicy,
     PacketProfile,
     ReviewLlmTargets,
     ReviewPacket,
@@ -43,12 +46,14 @@ class ReviewRun:
     merge_base: str
     changed_files: list[ChangedFile]
     memory_runs_before: int
+    analysis_run: AnalysisRun
     packet: ReviewPacket
     result: ReviewResult
     scout_result: ScoutResult
     scholar_result: ScholarResult
     llms: ReviewLlmTargets
     policy: ReviewPolicy
+    memory_update_policy: MemoryUpdatePolicy = "full"
     stage_timings: dict[str, float] = field(default_factory=dict)
 
     @property
@@ -144,7 +149,7 @@ def run_review_job(
         policy=resolved_policy,
     )
 
-    packet = build_review_packet(
+    analysis_run = build_analysis_run(
         repo_root=repo_root,
         base_ref=base_ref,
         merge_base=merge_base,
@@ -156,6 +161,7 @@ def run_review_job(
         analysis_config=analysis_config,
         policy=resolved_policy,
     )
+    packet = analysis_run.packet
 
     provider_cache: dict[LlmTarget, ReviewerProvider] = {}
 
@@ -178,6 +184,7 @@ def run_review_job(
             progress=reporter.emit,
         )
 
+    memory_update_policy = should_update_memory(mode, changed_files)
     update_memory(repo_root, memory_state, packet, result)
 
     return ReviewRun(
@@ -189,11 +196,13 @@ def run_review_job(
         merge_base=merge_base,
         changed_files=changed_files,
         memory_runs_before=memory_runs_before,
+        analysis_run=analysis_run,
         packet=packet,
         result=result,
         scout_result=scout_result,
         scholar_result=scholar_result,
         llms=resolved_llms,
         policy=resolved_policy,
+        memory_update_policy=memory_update_policy,
         stage_timings=stage_timings,
     )

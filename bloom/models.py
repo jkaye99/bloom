@@ -32,6 +32,7 @@ ConfidenceLevel: TypeAlias = Literal["low", "medium", "high"]
 PacketProfile: TypeAlias = Literal["lean", "standard", "deep"]
 TriageMode: TypeAlias = Literal["standard", "large_refactor"]
 FileRole: TypeAlias = str
+MemoryUpdatePolicy: TypeAlias = Literal["full", "hotspots_only", "skip"]
 ChangeKind: TypeAlias = Literal[
     "behavior_update",
     "schema_only",
@@ -229,22 +230,34 @@ class MemoryFileStats(StrictBloomMutableModel):
     last_seen_run: int = Field(default=0, ge=0)
 
 
+class MemoryFindingBucketStats(StrictBloomMutableModel):
+    count: int = Field(default=0, ge=0)
+    first_seen_run: int = Field(default=0, ge=0)
+    last_seen_run: int = Field(default=0, ge=0)
+    files_seen: list[str] = Field(default_factory=list)
+    severities_seen: list[RiskLevel] = Field(default_factory=list)
+    category: FindingCategory
+    severity: RiskLevel
+
+
+class MemoryFindingFingerprintStats(StrictBloomMutableModel):
+    count: int = Field(default=0, ge=0)
+    first_seen_run: int = Field(default=0, ge=0)
+    last_seen_run: int = Field(default=0, ge=0)
+    files_seen: list[str] = Field(default_factory=list)
+    severities_seen: list[RiskLevel] = Field(default_factory=list)
+    bucket_key: str
+    title: str
+
+
 class MemoryState(StrictBloomMutableModel):
-    version: int = Field(default=1, ge=0)
+    version: int = Field(default=2, ge=0)
+    identity_version: int = Field(default=1, ge=0)
     runs: int = Field(default=0, ge=0)
     files: dict[str, MemoryFileStats] = Field(default_factory=dict)
-    recurring_finding_counts: dict[str, int] = Field(default_factory=dict)
+    finding_buckets: dict[str, MemoryFindingBucketStats] = Field(default_factory=dict)
+    finding_fingerprints: dict[str, MemoryFindingFingerprintStats] = Field(default_factory=dict)
     recent_architectural_notes: list[str] = Field(default_factory=list)
-
-    @field_validator("recurring_finding_counts")
-    @classmethod
-    def _validate_recurring_finding_counts(cls, value: dict[str, int]) -> dict[str, int]:
-        for key, count in value.items():
-            if count < 0:
-                raise ValueError(
-                    f"recurring_finding_counts[{key!r}] must be non-negative."
-                )
-        return value
 
 
 class MemoryHotspot(StrictBloomModel):
@@ -268,6 +281,20 @@ class MemorySummary(StrictBloomModel):
     recent_architectural_notes: list[str] = Field(default_factory=list)
 
 
+class AnalysisHealth(StrictBloomModel):
+    changed_file_count: int = 0
+    neighbor_file_count: int = 0
+    degraded_changed_file_count: int = 0
+    degraded_neighbor_file_count: int = 0
+    raw_fallback_count: int = 0
+    unavailable_count: int = 0
+    unavailable_changed_file_count: int = 0
+    issue_counts_by_code: dict[str, int] = Field(default_factory=dict)
+    issue_counts_by_stage: dict[str, int] = Field(default_factory=dict)
+    inline_comment_safe: bool = True
+    summary_warning: str | None = None
+
+
 class ReviewPacket(StrictBloomModel):
     repo_root: str
     base_ref: str
@@ -280,6 +307,7 @@ class ReviewPacket(StrictBloomModel):
     changed_files: list[ChangedFile]
     impacts: list[FileImpact]
     neighbors: list[NeighborContext]
+    analysis_health: AnalysisHealth = Field(default_factory=AnalysisHealth)
     summary: str
 
 
@@ -311,6 +339,7 @@ class ReviewResult(StrictBloomModel):
 
 class ReviewArtifactMeta(StrictBloomModel):
     stage_timings: dict[str, float] = Field(default_factory=dict)
+    analysis_health: AnalysisHealth = Field(default_factory=AnalysisHealth)
 
 
 class ReviewArtifact(StrictBloomModel):
@@ -327,10 +356,14 @@ class ReviewArtifact(StrictBloomModel):
         result: ReviewResult,
         *,
         stage_timings: dict[str, float] | None = None,
+        analysis_health: AnalysisHealth | None = None,
     ) -> "ReviewArtifact":
         payload = result.model_dump()
         return cls(
-            meta=ReviewArtifactMeta(stage_timings=dict(stage_timings or {})),
+            meta=ReviewArtifactMeta(
+                stage_timings=dict(stage_timings or {}),
+                analysis_health=analysis_health or AnalysisHealth(),
+            ),
             **payload,
         )
 

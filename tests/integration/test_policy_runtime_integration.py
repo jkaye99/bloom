@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 from bloom.app import run_review_job
 from bloom.models import LlmTarget, ReviewLlmTargets
@@ -14,7 +15,6 @@ _UPDATED_SERVICE = (
     "def handle_request(payload: dict) -> dict:\n"
     '    return {"ok": True, "payload": payload, "v": 2}\n'
 )
-
 
 
 def test_run_review_job_resolves_and_threads_repo_local_policy_for_fixture_repo(
@@ -44,6 +44,7 @@ def test_run_review_job_resolves_and_threads_repo_local_policy_for_fixture_repo(
 
     captured: dict[str, object] = {}
     packet = object()
+    analysis_run = SimpleNamespace(packet=packet)
 
     monkeypatch.setattr(
         app_module,
@@ -53,7 +54,12 @@ def test_run_review_job_resolves_and_threads_repo_local_policy_for_fixture_repo(
     monkeypatch.setattr(
         app_module,
         "run_review_pipeline",
-        lambda **kwargs: (object(), object(), object(), {"scout": 0.1, "scholar": 0.2, "scribe": 0.3}),
+        lambda **kwargs: (
+            object(),
+            object(),
+            object(),
+            {"scout": 0.1, "scholar": 0.2, "scribe": 0.3},
+        ),
     )
     monkeypatch.setattr(app_module, "load_memory", lambda repo_root: {})
     monkeypatch.setattr(app_module, "summarize_memory", lambda state: {"runs": 0})
@@ -68,13 +74,14 @@ def test_run_review_job_resolves_and_threads_repo_local_policy_for_fixture_repo(
         captured["analysis_policy"] = policy
         return None
 
-    def fake_build_review_packet(**kwargs):
+    def fake_build_analysis_run(**kwargs):
         captured["packet_policy"] = kwargs["policy"]
         captured["packet_changed_files"] = kwargs["changed_files"]
-        return packet
+        captured["packet_review_mode"] = kwargs["review_mode"]
+        return analysis_run
 
     monkeypatch.setattr(app_module, "build_analysis_config", fake_build_analysis_config)
-    monkeypatch.setattr(app_module, "build_review_packet", fake_build_review_packet)
+    monkeypatch.setattr(app_module, "build_analysis_run", fake_build_analysis_run)
 
     run = run_review_job(
         repo=repo_root,
@@ -84,11 +91,18 @@ def test_run_review_job_resolves_and_threads_repo_local_policy_for_fixture_repo(
     )
 
     assert run.repo_root == repo_root
+    assert run.analysis_run is analysis_run
     assert run.packet is packet
+    assert run.analysis_run.packet is packet
     assert run.changed_files
+    assert run.memory_update_policy == "hotspots_only"
+
     assert captured["analysis_repo_root"] == repo_root
     assert captured["analysis_policy"] == run.policy
     assert captured["packet_policy"] == run.policy
+    assert captured["packet_changed_files"] == run.changed_files
+    assert captured["packet_review_mode"] == "unstaged"
+
     assert [rule.role for rule in run.policy.repo_rules] == ["domain_logic"]
     assert [rule.role for rule in run.policy.settings_rules] == ["domain_logic"]
     assert run.policy.analysis_exclude_roots[-2:] == ["cache", "tmp"]

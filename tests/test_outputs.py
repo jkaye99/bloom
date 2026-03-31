@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from bloom.models import (
+    AnalysisHealth,
     ChangedFile,
     FileImpact,
     LlmTarget,
@@ -127,6 +128,7 @@ def test_write_outputs_writes_model_backed_artifacts(tmp_path: Path) -> None:
     assert review_payload["summary"] == "review summary"
     assert review_payload["findings"][0]["title"] == "Issue"
     assert review_payload["meta"]["stage_timings"] == {"scout": 0.8, "scholar": 6.2, "scribe": 3.1}
+    assert review_payload["meta"]["analysis_health"]["inline_comment_safe"] is True
     artifact = ReviewArtifact.model_validate(review_payload)
     assert artifact.summary == "review summary"
 
@@ -166,6 +168,47 @@ def test_write_outputs_writes_model_backed_artifacts(tmp_path: Path) -> None:
     assert "**Overall risk:** medium" in markdown
     assert "Issue" in markdown
 
+
+
+
+def test_write_outputs_does_not_emit_trace_by_default(tmp_path: Path) -> None:
+    run = make_run(repo_root=tmp_path)
+
+    write_outputs(run)
+
+    assert not (tmp_path / "review_trace.json").exists()
+
+
+def test_write_outputs_writes_trace_artifact_when_requested(tmp_path: Path, monkeypatch) -> None:
+    from bloom.trace import ReviewTraceArtifact, ReviewTraceMeta, PublishSafetyHook
+
+    run = make_run(repo_root=tmp_path)
+
+    def fake_trace(_run):
+        return ReviewTraceArtifact(
+            meta=ReviewTraceMeta(
+                stage_timings={"scout": 0.8},
+                analysis_health=AnalysisHealth(),
+                publish_safety=PublishSafetyHook(
+                    inline_comment_safe=True,
+                    recommended_publishing_mode="inline_comments",
+                    guidance="ok",
+                ),
+                memory_update_policy="full",
+            ),
+            changed_file_contexts=[],
+            impact_assessments=[],
+            neighbor_assessments=[],
+            analysis_issues=[],
+            priority_selection_reasons=[],
+        )
+
+    monkeypatch.setattr("bloom.outputs.build_review_trace_artifact", fake_trace)
+
+    write_outputs(run, trace_out="review_trace.json")
+
+    trace_payload = json.loads((tmp_path / "review_trace.json").read_text(encoding="utf-8"))
+    assert trace_payload["meta"]["publish_safety"]["recommended_publishing_mode"] == "inline_comments"
 
 def test_write_outputs_resolves_relative_paths_from_repo_root(tmp_path: Path, monkeypatch) -> None:
     repo_root = tmp_path / "repo"

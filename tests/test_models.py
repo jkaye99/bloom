@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from bloom.models import (
+    AnalysisHealth,
     ChangedFile,
     FileImpact,
     LlmTarget,
@@ -146,6 +147,19 @@ def test_review_packet_model_dump_preserves_nested_shape() -> None:
             }
         ],
         "neighbors": [],
+        "analysis_health": {
+            "changed_file_count": 0,
+            "neighbor_file_count": 0,
+            "degraded_changed_file_count": 0,
+            "degraded_neighbor_file_count": 0,
+            "raw_fallback_count": 0,
+            "unavailable_count": 0,
+            "unavailable_changed_file_count": 0,
+            "issue_counts_by_code": {},
+            "issue_counts_by_stage": {},
+            "inline_comment_safe": True,
+            "summary_warning": None,
+        },
         "summary": "packet summary",
     }
 

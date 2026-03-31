@@ -87,6 +87,10 @@ class BloomSettings(_BloomBaseSettings):
         default="review_llm_debug.json",
         validation_alias=AliasChoices("BLOOM_DEBUG_LLM_OUT"),
     )
+    trace_out: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("BLOOM_TRACE_OUT"),
+    )
     packet_profile: PacketProfile = Field(
         default="standard",
         validation_alias=AliasChoices("BLOOM_PACKET_PROFILE"),

@@ -9,6 +9,7 @@ from .models import (
     ReviewDebugModels,
 )
 from .reporter import to_markdown
+from .trace import build_review_trace_artifact
 
 if TYPE_CHECKING:
     from .app import ReviewRun
@@ -28,6 +29,7 @@ def _build_review_json(run: ReviewRun) -> str:
     review_artifact = ReviewArtifact.from_result(
         run.result,
         stage_timings=run.stage_timings,
+        analysis_health=run.packet.analysis_health,
     )
     return review_artifact.model_dump_json(indent=2)
 
@@ -39,16 +41,20 @@ def write_outputs(
     md_out: str | Path = "review.md",
     packet_out: str | Path = "review_packet.json",
     debug_llm_out: str | Path = "review_llm_debug.json",
+    trace_out: str | Path | None = None,
 ) -> None:
     packet_path = _resolve_output_path(run.repo_root, packet_out)
     json_path = _resolve_output_path(run.repo_root, json_out)
     md_path = _resolve_output_path(run.repo_root, md_out)
     debug_path = _resolve_output_path(run.repo_root, debug_llm_out)
+    trace_path = _resolve_output_path(run.repo_root, trace_out) if trace_out is not None else None
 
     packet_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.parent.mkdir(parents=True, exist_ok=True)
     md_path.parent.mkdir(parents=True, exist_ok=True)
     debug_path.parent.mkdir(parents=True, exist_ok=True)
+    if trace_path is not None:
+        trace_path.parent.mkdir(parents=True, exist_ok=True)
 
     packet_path.write_text(
         run.packet.model_dump_json(indent=2),
@@ -79,6 +85,13 @@ def write_outputs(
         encoding="utf-8",
     )
 
+    if trace_path is not None:
+        trace_artifact = build_review_trace_artifact(run)
+        trace_path.write_text(
+            trace_artifact.model_dump_json(indent=2),
+            encoding="utf-8",
+        )
+
 
 def print_summary(
     run: ReviewRun,
@@ -87,6 +100,7 @@ def print_summary(
     md_out: str | Path = "review.md",
     packet_out: str | Path = "review_packet.json",
     debug_llm_out: str | Path = "review_llm_debug.json",
+    trace_out: str | Path | None = None,
 ) -> None:
     origin_counts: dict[str, int] = {}
     for cf in run.changed_files:
@@ -121,10 +135,31 @@ def print_summary(
                 continue
             print(f"{stage.capitalize()}: {timing:.1f}s")
 
+    analysis_health = run.packet.analysis_health
+    if analysis_health.summary_warning:
+        print()
+        print(f"Analysis warning: {analysis_health.summary_warning}")
+        print(f"Inline comment safe: {analysis_health.inline_comment_safe}")
+
+    if analysis_health.unavailable_changed_file_count == 1 and not analysis_health.summary_warning:
+        print()
+        print("Analysis note: 1 changed file had unavailable analysis.")
+        print(f"Inline comment safe: {analysis_health.inline_comment_safe}")
+
     print()
     print(f"Summary: {run.result.summary}")
     print(f"Overall risk: {run.result.overall_risk}")
-    print(f"Wrote {json_out}, {md_out}, {packet_out}, and {debug_llm_out}")
+
+    written_paths = [str(json_out), str(md_out), str(packet_out), str(debug_llm_out)]
+    if trace_out is not None:
+        written_paths.append(str(trace_out))
+
+    if len(written_paths) == 1:
+        wrote_summary = written_paths[0]
+    else:
+        wrote_summary = ", ".join(written_paths[:-1]) + f", and {written_paths[-1]}"
+
+    print(f"Wrote {wrote_summary}")
     print()
 
     for finding in run.result.findings:
